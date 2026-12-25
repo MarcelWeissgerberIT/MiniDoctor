@@ -56,7 +56,7 @@ async function start() {
   game = new Game({ map, mode: mode.id, roster }); me = game.heroes[0];
   try { R3 ||= new Renderer($('#gl'), $('#ov')); } catch { $('#loading p').textContent = 'Dein Browser stellt gerade kein WebGL bereit. Ohne das kann die Runde nicht starten.'; state = 'menu'; $('#loading .back').hidden = false; return; }
   R3.meI = 0; R3.myTeam = me.team; await R3.load(game); R3.resize();
-  $('#feed').innerHTML = ''; $('#big').className = ''; $('#hp-img').src = img(me.def.id); $('#sp-name').textContent = me.def.sp.name; $('#goal').textContent = goalText(); hudCache = {}; aimSp = false; endT = 0; keys.clear(); fire = false; acc = 0; state = 'play'; show(null); lastT = performance.now(); big(mode.name, mode.txt, 2.6); A.sfx('count');
+  $('#feed').innerHTML = ''; $('#big').className = ''; $('#hp-img').src = img(me.def.id); $('#sp-name').textContent = me.def.sp.name; $('#goal').textContent = goalText(); hudCache = {}; aimSp = false; endT = 0; keys.clear(); fire = false; acc = 0; walkT = store.get('walked', false) ? 0 : 1; $('#walk').hidden = !walkT; state = 'play'; show(null); lastT = performance.now(); big(mode.name, mode.txt, 2.6); A.sfx('count');
 }
 function goalText() { const m = game.mode; return m.id === 'klumpen' ? 'Bleib als Letzter übrig' : `Ziel: ${m.goal} ${m.unit}`; }
 let bigTimer; function big(t, s = '', T = 1.3, c = '') { const b = $('#big'); b.innerHTML = `<b></b><span></span>`; b.firstChild.textContent = t; b.lastChild.textContent = s; b.className = 'on ' + c; clearTimeout(bigTimer); bigTimer = setTimeout(() => b.className = '', T * 1000); }
@@ -100,15 +100,20 @@ const special = () => { if (me.sp >= 1 && me.alive) me.in.sp = true; };
 const ov = $('#ov'); ov.addEventListener('contextmenu', e => e.preventDefault());
 ov.addEventListener('pointerdown', e => {
   A.unlock(); if (e.pointerType === 'mouse') { touch = false; document.body.classList.remove('touch'); mouse = [e.clientX, e.clientY]; if (e.button === 2) special(); else fire = true; return; }
-  touch = true; document.body.classList.add('touch'); ov.setPointerCapture(e.pointerId); const side = e.clientX < innerWidth * .45 ? 'L' : 'R'; if (sticks[side]) return; sticks[side] = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0, t: performance.now() }; stickUI(side);
+  touch = true; document.body.classList.add('touch'); ov.setPointerCapture(e.pointerId); const side = e.clientX < innerWidth * .45 ? 'L' : 'R'; if (sticks[side]) return; const q = sticks[side] = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, y: 0, t: performance.now() };
+  // Wer in den ruhenden Steuerkreis tippt, lenkt sofort von dessen Mitte aus
+  if (side === 'L') { const b = $('#stL').getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2, dx = e.clientX - cx, dy = e.clientY - cy, l = Math.hypot(dx, dy); if (l < 70) { q.x0 = cx; q.y0 = cy; const k = 1 / Math.max(52, l); q.x = dx * k; q.y = dy * k; } }
+  stickUI(side);
 });
 ov.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = [e.clientX, e.clientY]; return; } for (const s of ['L', 'R']) { const q = sticks[s]; if (q?.id !== e.pointerId) continue; let dx = (e.clientX - q.x0) / 52, dy = (e.clientY - q.y0) / 52, l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } q.x = dx; q.y = dy; stickUI(s); } });
 const up = e => { if (e.pointerType === 'mouse') { fire = false; return; } for (const s of ['L', 'R']) if (sticks[s]?.id === e.pointerId) { if (s === 'R' && state === 'play') { const q = sticks.R; if (Math.hypot(q.x, q.y) < .3) { autoAim(); } else { me.in.ax = q.x; me.in.ay = q.y; me.in.d = Math.hypot(q.x, q.y) * me.reach; } if (aimSp) { special(); aimSp = false; } else tapFire = .12; } delete sticks[s]; stickUI(s); } };
+let walkT = 0; // Laufhinweis, bis man das erste Mal eine Sekunde gelaufen ist
 let tapFire = 0; ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
-function stickUI(s) { const el = $('#st' + s), q = sticks[s]; el.classList.toggle('on', !!q); if (q) { el.style.left = q.x0 + 'px'; el.style.top = q.y0 + 'px'; el.firstElementChild.style.transform = `translate(${q.x * 40}px,${q.y * 40}px)`; } }
+function stickUI(s) { const el = $('#st' + s), q = sticks[s]; el.classList.toggle('on', !!q); if (q) { el.style.left = q.x0 + 'px'; el.style.top = q.y0 + 'px'; el.firstElementChild.style.transform = `translate(${q.x * 40}px,${q.y * 40}px)`; } else { el.style.left = el.style.top = el.firstElementChild.style.transform = ''; } }
 function autoAim() { let b = null, bd = 12; for (const f of game.foes(me.team)) { if (!f.turret && !game.sees(me, f)) continue; const d = Math.hypot(f.x - me.x, f.y - me.y); if (d < bd) { bd = d; b = f; } } if (b) { me.in.ax = b.x - me.x; me.in.ay = b.y - me.y; me.in.d = bd; } else { me.in.d = me.reach * .7; } }
 function input(dt) {
   const I = me.in, k = (...a) => a.some(x => keys.has(x)); let x = (k('d', 'arrowright') ? 1 : 0) - (k('a', 'arrowleft') ? 1 : 0), y = (k('s', 'arrowdown') ? 1 : 0) - (k('w', 'arrowup') ? 1 : 0); if (sticks.L) { x = sticks.L.x; y = sticks.L.y; } I.mx = x; I.my = y;
+  if (walkT > 0 && game.time > 0 && Math.hypot(x, y) > .3 && (walkT -= dt) <= 0) { $('#walk').hidden = true; store.set('walked', true); }
   if (touch) { const q = sticks.R; if (q && Math.hypot(q.x, q.y) > .3) { I.ax = q.x; I.ay = q.y; I.d = Math.hypot(q.x, q.y) * me.reach; } else if (!q && tapFire <= 0 && Math.hypot(x, y) > .3) { I.ax = x; I.ay = y; } tapFire -= dt; I.fire = tapFire > 0; }
   else { const [gx, gy] = R3.ground(...mouse); I.ax = gx - me.x; I.ay = gy - me.y; I.d = Math.hypot(I.ax, I.ay); I.fire = fire; }
 }
