@@ -26,6 +26,7 @@ await Promise.all([
   webp(sharp(S + 'top.png').resize(512, 512), 'top', 74),
   webp(sharp(S + 'key_p.png').resize({ width: 1080 }), 'key_p', 78),
   webp(sharp(S + 'key_l.png').resize({ width: 1920 }), 'key_l', 78),
+  ...[['end_feuer2', 'end_feuer'], ['end_morgen'], ['end_tiefe']].map(([f, n = f]) => webp(sharp(S + f + '.png').resize(1440, 1440), n, 78)),
   atlas('items', 4, 4, 0.055, 128),
   atlas('skills', 3, 3, 0.09, 160),
   sharp(S + 'skills.png').extract({ left: 1420, top: 60, width: 560, height: 560 }).resize(192, 192).png().toFile(O + 'icon.png').catch(() => {}),

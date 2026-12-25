@@ -29,9 +29,17 @@ export class Fx {
 
     this.rings = this.pool(8, () => this.flat(new THREE.PlaneGeometry(2, 2), `
       float d=length(vUv-.5)*2.; float w=(1.-smoothstep(.93,1.,d))*smoothstep(.62,.95,d); gl_FragColor=vec4(c*w*(1.-k)*1.6,1.);`));
-    this.warns = this.pool(14, () => this.flat(new THREE.PlaneGeometry(2, 2), `
+    this.warns = this.pool(30, () => this.flat(new THREE.PlaneGeometry(2, 2), `
       float d=length(vUv-.5)*2.; float edge=(1.-smoothstep(.97,1.,d))*smoothstep(.9,.95,d); float fill=step(d,k)*(.18+.25*d)*step(d,.97);
       gl_FragColor=vec4(c*(edge*.9+fill+.08*step(d,.97)),1.);`));
+    // Schmelze: glühender Kern mit dunkler, wandernder Kruste
+    this.lavas = this.pool(34, () => this.flat(new THREE.PlaneGeometry(2.3, 2.3), `
+      vec2 q=(vUv-.5)*2.; float a=atan(q.y,q.x); float d=length(q)*(1.+.07*sin(a*3.+s)+.05*sin(a*7.-s*2.));
+      vec2 u=q*2.6+s*7.; float n=vn(u+vec2(k*1.6,-k)); n=abs(n*2.-1.)*.6+abs(vn(u*2.1-k*2.)*2.-1.)*.4;
+      float heat=smoothstep(.42,.04,n)*(1.-.45*d)+.22*(1.-d); float body=1.-smoothstep(.78,.9,d); float life=min(1.,k*9.)*(1.-smoothstep(.75,1.,k));
+      heat*=1.-.55*smoothstep(.45,1.,k); float edge=smoothstep(.62,.8,d);
+      vec3 col=mix(vec3(.13,.025,.012),vec3(1.25,.3,.03),smoothstep(0.,.55,heat)); col=mix(col,vec3(1.5,.85,.3),smoothstep(.6,1.,heat)); col+=vec3(.7,.16,.02)*edge;
+      gl_FragColor=vec4(col,body*life*.96);`, { s: { value: 0 } }, true));
     this.slashes = this.pool(6, () => this.flat(new THREE.RingGeometry(0.42, 1, 40, 1, 0, Math.PI * 2), `
       vec2 q=vUv-.5; float a=atan(q.y,q.x); float t=mod(a*dir+3.14159-start+6.28318,6.28318)/span; float r=length(q)*2.;
       float headp=k*1.25; float tr=smoothstep(headp-.55,headp,t)*(1.-smoothstep(min(headp,1.)-.07,min(headp,1.),t)); float rad=pow(smoothstep(.45,.96,r),1.8)*(1.-smoothstep(.97,1.,r));
@@ -40,12 +48,12 @@ export class Fx {
     this.fireGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   }
 
-  flat(geo, body, extra = {}) {
+  flat(geo, body, extra = {}, solid = false) {
     const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: solid ? THREE.NormalBlending : THREE.AdditiveBlending,
       uniforms: { c: { value: new THREE.Color() }, k: { value: 0 }, ...extra },
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec2 vUv; uniform vec3 c; uniform float k; ${extra.span ? 'uniform float start,span,dir;' : ''} void main(){ ${body} }`,
+      fragmentShader: `varying vec2 vUv; uniform vec3 c; uniform float k; ${extra.span ? 'uniform float start,span,dir;' : ''}${extra.s ? 'uniform float s; float h21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); } float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }' : ''} void main(){ ${body} }`,
     }));
     m.rotation.x = -Math.PI / 2;
     m.renderOrder = 3;
@@ -92,6 +100,10 @@ export class Fx {
     e.m.position.set(x, 0.09, z); e.m.visible = true; e.t = 0; e.d = dur; e.m.material.uniforms.c.value.set(color); e.m.scale.setScalar(r);
     return e;
   }
+  lava(x, z, r, dur) {
+    const e = this.take(this.lavas);
+    e.m.position.set(x, 0.055 + Math.random() * 0.02, z); e.m.visible = true; e.m.renderOrder = 2; e.t = 0; e.d = dur; e.m.material.uniforms.s.value = Math.random() * 6; e.m.scale.setScalar(r);
+  }
   cancelWarn(e) { if (e) e.m.visible = false; }
 
   fire(x, z, r, dur) {
@@ -118,7 +130,7 @@ export class Fx {
     const a = this.points.geometry.attributes;
     a.position.needsUpdate = a.color.needsUpdate = a.size.needsUpdate = true;
     for (const e of this.rings) if (e.m.visible) { e.t += dt; const k = e.t / e.d; e.m.scale.setScalar(e.r * (1 - Math.pow(1 - Math.min(k, 1), 2)) + 0.01); e.m.material.uniforms.k.value = k; if (k >= 1) e.m.visible = false; }
-    for (const p of [this.warns, this.slashes]) for (const e of p) if (e.m.visible) { e.t += dt; e.m.material.uniforms.k.value = e.t / e.d; if (e.t >= e.d) e.m.visible = false; }
+    for (const p of [this.warns, this.slashes, this.lavas]) for (const e of p) if (e.m.visible) { e.t += dt; e.m.material.uniforms.k.value = e.t / e.d; if (e.t >= e.d) e.m.visible = false; }
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i];
       f.t += dt;
@@ -129,7 +141,7 @@ export class Fx {
   }
   clear() {
     this.life.fill(0);
-    for (const p of [this.rings, this.warns, this.slashes]) for (const e of p) e.m.visible = false;
+    for (const p of [this.rings, this.warns, this.slashes, this.lavas]) for (const e of p) e.m.visible = false;
     for (const f of this.fires) { f.m.removeFromParent(); f.m.material.dispose(); }
     this.fires.length = 0;
   }

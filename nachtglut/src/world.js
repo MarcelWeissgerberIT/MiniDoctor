@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TILE, isFloor, cellToWorld } from './dungeon.js';
+import { TILE, isFloor, cellToWorld, isFinalDepth } from './dungeon.js';
 import { tex, props } from './assets.js';
 
 const HIGH = 3.1, LOW = 0.45;
@@ -57,7 +57,8 @@ export const THEMES = [
   { name: 'Der stille Schacht', floor: 0xb4d4f4, wall: 0x9cbce0, sky: 0x6c9cd4 },
 ];
 const BOSS_THEME = { name: 'Etwas läutet in der Tiefe', floor: 0xc4ece6, wall: 0xa8d0cc, sky: 0x6cc0bc };
-export const themeOf = (depth, boss) => (boss ? BOSS_THEME : THEMES[(depth * 7) % 5]);
+const FINAL_THEME = { name: 'Die Gießerei der Nacht', floor: 0xaeb0c4, wall: 0xb8a4a8, sky: 0x8088a8 };
+export const themeOf = (depth, boss) => (isFinalDepth(depth) ? FINAL_THEME : boss ? BOSS_THEME : THEMES[(depth * 7) % 5]);
 
 // Dauerhaft geteilte Formen (werden beim Sohlenwechsel nicht freigegeben)
 let shared;
@@ -138,6 +139,7 @@ export function buildWorld(level) {
     if (!F(x, y) || F(x, y - 1) || h2(x, 5, y) < 0.35) continue;
     small.push({ x: X2(x, 0.5 + h2(x, 1, y) * 0.35), y: y * TILE + 0.35, rot: h2(x, 2, y) * 3, s: 0.45 + h2(x, 3, y) * 0.2 });
   }
+  if (level.final) small.length = 0;
   if (byType.shroom || small.length) byType.shroom = [...(byType.shroom || []), ...small.map((s) => ({ ...s, type: 'shroom', small: true }))];
   const glows = [];
   const G = shapes();
@@ -155,6 +157,7 @@ export function buildWorld(level) {
     glows.push([p.x, p.y, 4.2, 0x8a40e0, 0.55]);
     emitters.push(p.light = { x: p.x, y: p.y, h: 2.1, color: 0xb070ff, power: 18, dist: 9 });
   }
+  for (const f of level.forges || []) { glows.push([f.x, f.y, 4.4, 0xff5a14, 0.5], [f.x, f.y, 1.6, 0xffa040, 0.6]); emitters.push({ x: f.x, y: f.y, h: 1.4, color: 0xff7a28, power: 17, dist: 9, flicker: true, brazier: f }); }
   if (level.vents?.length) {
     const m = new THREE.Matrix4();
     for (const [geo, mat, y] of [[G.ventHole, G.ventHoleMat, 0.05], [G.ventRim, G.ventRimMat, 0.07]]) {

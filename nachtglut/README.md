@@ -3,6 +3,7 @@
 Ein düsteres Hack-and-Slay fürs Handy: Eine Köhlerin trägt die letzte Glut des Tals in ein ertrunkenes Bergwerk hinab. Unten läutet jemand eine zersprungene Glocke. Eigene Welt, eigene Figuren, eigene Musik.
 
 - **Endlose Tiefe:** Jede Sohle entsteht zufällig neu und wird schwerer. Auf jeder dritten wartet der Glöckner der Tiefe. Jeder Tod beim Boss schwächt ihn um 12 % (höchstens 60 %), und ein Lichtschacht führt zurück nach oben.
+- **Endboss:** Auf Sohle 12 steht der Nachtgießer (drei Phasen). Nach dem Sieg folgen Epilog und Abspann, dann geht es mit Figur und Ausrüstung endlos weiter; auf jeder zwölften Sohle kehrt sein Schatten zurück.
 - **Sohlen:** Ein Wächter versiegelt den Schacht. Dazu Glocken (drei Wellen, reiche Beute), Runensteine (Segen auf Zeit), Hinterhalte an Truhen und Sporenschlote, die auch Gegner treffen.
 - **Kampf:** Dreierkette mit Zielhilfe, Glutlanze, Wirbel (ab Stufe 2), Erdbrand (ab Stufe 4), Rolle und Tränke.
 - **Aufstieg:** Pro Stufe eine von drei Gaben wählen, ohne Höchststufe.
@@ -31,7 +32,8 @@ Ein düsteres Hack-and-Slay fürs Handy: Eine Köhlerin trägt die letzte Glut d
 | `src/dungeon.js`, `items.js`, `monsters.js`, `rng.js` | reine Logik, getestet in `test/nachtglut.test.js` |
 | `src/shaft.js` | der Schacht für den Fall zwischen zwei Sohlen (Szenen: `play()` in `game.js`) |
 | `src/world.js`, `stylize.js`, `fx.js`, `actor.js` | Darstellung mit three.js |
-| `src/intro.js` | bebildertes Intro |
+| `src/final.js` | Endboss: Angriffe, Phasen, Sieg |
+| `src/intro.js`, `ending.js` | bebildertes Intro, Epilog und Abspann |
 | `src/hud.js`, `input.js`, `audio.js` | Anzeige, Eingabe, Ton |
 | `tools/` | macht aus den Rohdateien (`assets-src/`, nicht im Repo) die Dateien in `public/nachtglut/` |
 

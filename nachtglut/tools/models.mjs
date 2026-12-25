@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, statSync, readdirSync } from 'node:fs';
 const S = 'nachtglut/assets-src/glb/', O = 'public/nachtglut/models/';
 mkdirSync(O, { recursive: true });
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-const TEX = { hero: 1024, boss: 1024, husk: 768, spore: 768, runner: 768, brute: 768 };
+const TEX = { hero: 1024, boss: 1024, final: 1024, husk: 768, spore: 768, runner: 768, brute: 768 };
 const only = process.argv.slice(2);
 
 async function finish(doc, name, size) {

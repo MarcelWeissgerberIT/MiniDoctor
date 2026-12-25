@@ -4,9 +4,13 @@ import { makeRng } from './rng.js';
 export const TILE = 2;
 export const BOSS_EVERY = 3;
 export const isBossDepth = (d) => d % BOSS_EVERY === 0;
+// Sohle 12 ist das Finale; danach geht es endlos weiter, und alle zwölf Sohlen kehrt sein Schatten wieder.
+export const FINAL_DEPTH = 12;
+export const isFinalDepth = (d) => d % FINAL_DEPTH === 0;
 
 export function generate(depth, seed) {
   const rng = makeRng(seed);
+  if (isFinalDepth(depth)) return finalLevel(rng, depth);
   return isBossDepth(depth) ? bossLevel(rng, depth) : mineLevel(rng, depth);
 }
 
@@ -101,6 +105,26 @@ function bossLevel(rng, depth) {
   P('chest', 10.9, 28.7); level.props.at(-1).prep = true; // Vorrat vor dem Kampf, siehe game.enter
   P('brazier', 11, 26); P('barrel', 15, 26); P('barrel', 15.2, 28.6);
   level.spawns.push({ type: 'boss', x: 13 * TILE, y: 10 * TILE, elite: false });
+  return level;
+}
+
+// Die Gießerei: ein großes Rund mit vier Schmelzbecken am Rand
+function finalLevel(rng, depth) {
+  const g = makeGrid(28, 35);
+  const hall = { x: 5, y: 4, w: 18, h: 16, kind: 'boss' };
+  const entry = { x: 11, y: 26, w: 6, h: 5, kind: 'start' };
+  carve(g, hall.x, hall.y, hall.w, hall.h);
+  for (let y = 0; y < hall.h; y++) for (let x = 0; x < hall.w; x++)
+    if (Math.hypot((x + 0.5) / hall.w - 0.5, (y + 0.5) / hall.h - 0.5) > 0.53) g.cells[(hall.y + y) * g.w + hall.x + x] = 0;
+  carve(g, entry.x, entry.y, entry.w, entry.h);
+  carve(g, 13, 19, 2, 8);
+  const level = { ...g, depth, boss: true, final: true, rooms: [entry, hall], start: center(entry), exit: { x: 13, y: 6 }, props: [], spawns: [], vents: [], forges: [] };
+  const P = (type, x, y) => level.props.push({ type, x: x * TILE, y: y * TILE, r: PROP_R[type], rot: rng.range(0, 6.28) });
+  for (const [x, y] of [[9.5, 8.5], [18.5, 8.5], [9.5, 15.5], [18.5, 15.5]]) P('pillar', x, y);
+  for (const [x, y] of [[7, 9.5], [21, 9.5], [7.6, 15.2], [20.4, 15.2], [11, 6], [17, 6]]) level.forges.push({ x: x * TILE, y: y * TILE });
+  P('chest', 11.9, 29.7); level.props.at(-1).prep = true;
+  P('brazier', 12, 27); P('barrel', 16, 27); P('barrel', 16.2, 29.6);
+  level.spawns.push({ type: 'final', x: 14 * TILE, y: 10.5 * TILE, elite: false });
   return level;
 }
 

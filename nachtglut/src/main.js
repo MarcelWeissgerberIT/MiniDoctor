@@ -4,11 +4,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loadAll, url } from './assets.js';
+import { loadAll, loadFinal, url } from './assets.js';
 import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Game } from './game.js';
+import { isFinalDepth } from './dungeon.js';
+import { playEnding, preloadEnding } from './ending.js';
 import { INTRO, preloadIntro, introScene } from './intro.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,11 +90,14 @@ let travelling = false;
 async function travel(depth, how = 'jump') {
   if (travelling) return;
   travelling = true;
+  const ready = isFinalDepth(depth) ? Promise.race([loadFinal(), wait(15000)]) : null;
+  if (ready) preloadEnding();
   try {
-    if (calm) { game.setPaused(true); await fadeTo(() => game.enter(depth)); hud.banner(`Sohle ${depth}`, game.place); return; }
+    if (calm) { game.setPaused(true); await ready; await fadeTo(() => game.enter(depth)); hud.banner(`Sohle ${depth}`, game.place); return; }
     if (how === 'jump') { hud.cine(true); await game.play('jump', 1.25, 0.2); }
     if (how === 'rise') { hud.cine(true); await game.play('rise', 1.2, 0.2); }
     await quick(true);
+    await ready;
     game.enter(depth); // baut die neue Sohle, solange das Bild schwarz ist
     hud.cine(true);
     if (how === 'kindle') {
@@ -108,6 +113,28 @@ async function travel(depth, how = 'jump') {
     $('fade').classList.remove('on', 'quick');
   }
 }
+// Nach dem Endboss: Epilog, Abspann, dann geht es mit allem Fortschritt endlos weiter.
+async function finale() {
+  if (travelling) return;
+  travelling = true;
+  const next = game.depth + 1;
+  let end;
+  try {
+    preloadEnding();
+    hud.cine(true); hud.use(null);
+    await game.play('ascend', 1.9, 0.2);
+    game.hero.won = true; game.depth = next; game.hero.best = Math.max(game.hero.best, next); game.save();
+    await fadeTo(() => { game.running = false; $('hud').hidden = true; $('ending').hidden = false; });
+    end = await playEnding($('ending'), audio, creditData(game.hero));
+  } finally {
+    travelling = false;
+    if (game.cine) game.endCine();
+  }
+  if (end.go === 'title') { await fadeTo(() => { end.close(); toTitle(); }); return; }
+  await quick(true); end.close(); $('hud').hidden = false;
+  await travel(next, 'fall');
+}
+const creditData = (h) => ({ level: h.level, axe: h.equip.waffe?.name });
 addEventListener('pointerdown', () => { if (game?.cine) game.skipFall(); });
 
 function meta(a) {
@@ -143,6 +170,8 @@ function toTitle() {
   const s = Game.peek();
   $('continue').hidden = !s;
   if (s) $('continue').textContent = `Weiter: Sohle ${s.depth}, Stufe ${s.level}`;
+  $('credits').hidden = !s?.won;
+  $('tagline').textContent = s?.won ? 'Im Tal brennen die Feuer wieder. Doch tief unten glimmt noch etwas.' : 'Im Tal sind die Feuer erloschen. Eine Glut ist übrig.';
   $('start').textContent = s ? 'Neu beginnen' : 'Hinabsteigen';
 }
 async function intro() {
@@ -194,6 +223,7 @@ async function boot() {
   game = new Game({ renderer, hud, input, audio });
   game.travel = travel;
   game.onMeta = meta;
+  game.onEnding = finale;
   composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 2 : 4 }));
   composer.addPass(new RenderPass(game.scene, game.camera));
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.45, 0.5, 0.8);
@@ -222,11 +252,21 @@ async function boot() {
   if (!Game.peek()) preloadIntro();
   $('continue').onclick = () => begin(true);
   $('start').onclick = () => begin(false);
+  $('credits').onclick = async () => {
+    if (busy) return;
+    busy = true; audio.unlock(); audio.play('click');
+    let end;
+    await fadeTo(() => { $('title').hidden = true; $('ending').hidden = false; });
+    end = await playEnding($('ending'), audio, creditData(Game.peek()), true);
+    await fadeTo(() => { end.close(); toTitle(); });
+    busy = false;
+  };
   // Browser geben Ton erst nach einer Berührung frei
   // (iPhone: erst das Loslassen zählt als Berührung)
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
   toTitle();
   requestAnimationFrame(frame);
+  setTimeout(loadFinal, 4000);
   if (new URLSearchParams(location.search).has('debug')) window.__game = game;
 }
 document.addEventListener('visibilitychange', () => {

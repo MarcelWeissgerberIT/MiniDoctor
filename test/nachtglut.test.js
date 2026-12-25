@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generate, flood, isFloor, isBossDepth, worldToCell, cellToWorld, collide, lineOfSight, PROP_R, MAX_SPAWNS } from '../nachtglut/src/dungeon.js';
+import { generate, flood, isFloor, isBossDepth, worldToCell, cellToWorld, collide, lineOfSight, PROP_R, MAX_SPAWNS, isFinalDepth, FINAL_DEPTH } from '../nachtglut/src/dungeon.js';
 import { rollItem, starterAxe, heroStats, itemStat, mitigate, rollBoons, salvageValue, upgradeCost, xpForLevel, BOONS, MAX_PLUS } from '../nachtglut/src/items.js';
 import { MONSTERS, hpScale, dmgScale, bossEase, bossAdvice } from '../nachtglut/src/monsters.js';
 import { makeRng } from '../nachtglut/src/rng.js';
@@ -19,9 +19,9 @@ describe('Nachtglut: Sohlen', () => {
       l.cells.forEach((c, i) => { if (c === 1) expect(f[i]).toBeGreaterThanOrEqual(0); });
     }
   });
-  it('hat genau auf jeder dritten Sohle einen Boss', () => {
+  it('hat genau auf jeder dritten Sohle einen Boss, den Endboss eingeschlossen', () => {
     for (const l of levels) {
-      expect(l.spawns.filter((s) => s.type === 'boss').length).toBe(l.depth % 3 === 0 ? 1 : 0);
+      expect(l.spawns.filter((s) => MONSTERS[s.type].big).length).toBe(l.depth % 3 === 0 ? 1 : 0);
       expect(l.boss).toBe(isBossDepth(l.depth));
     }
   });
@@ -49,6 +49,19 @@ describe('Nachtglut: Sohlen', () => {
   });
   it('legt vor jedem Boss eine Vorratskiste bereit', () => {
     for (const l of levels) expect(l.props.filter((p) => p.prep).length).toBe(l.boss ? 1 : 0);
+  });
+  it('stellt auf Sohle 12 den Nachtgießer in eine eigene Halle, danach geht es weiter', () => {
+    expect(FINAL_DEPTH).toBe(12);
+    for (let seed = 1; seed < 9; seed++) {
+      const l = generate(FINAL_DEPTH, seed);
+      expect(l.boss && l.final).toBe(true);
+      expect(l.spawns.map((e) => e.type)).toEqual(['final']);
+      expect(l.props.some((p) => p.prep)).toBe(true);
+      for (const o of [...l.forges, ...l.props, ...l.spawns]) expect(isFloor(l, worldToCell(o.x), worldToCell(o.y))).toBe(true);
+      expect(isFloor(l, l.exit.x, l.exit.y)).toBe(true);
+    }
+    expect(generate(13, 1).boss).toBe(false); expect(generate(15, 1).spawns[0].type).toBe('boss');
+    expect(isFinalDepth(24)).toBe(true); expect(MONSTERS.final.big && MONSTERS.boss.big).toBe(true);
   });
   it('schwächt den Boss mit jedem Versuch, aber nie unter 40 %', () => {
     expect(bossEase(undefined)).toBe(1); expect(bossEase(0)).toBe(1);

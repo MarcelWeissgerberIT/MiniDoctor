@@ -1,8 +1,8 @@
 import { url } from './assets.js';
 
 const SFX = ['swing', 'hit_wood', 'hit_rock', 'whirl', 'lance', 'slam', 'roll', 'potion', 'die_husk', 'die_spore', 'die_brute', 'screech',
-  'bell', 'roar', 'coins', 'drop', 'rare', 'chest', 'levelup', 'step', 'click', 'hurt', 'spit'];
-const GAIN = { swing: 0.4, step: 0.13, click: 0.5, hit_wood: 0.75, hit_rock: 0.6, screech: 0.32, coins: 0.45, die_husk: 0.6, die_spore: 0.7, die_brute: 0.7, roll: 0.5, hurt: 0.55, spit: 0.45, whirl: 0.6, lance: 0.5, slam: 0.8 };
+  'bell', 'roar', 'coins', 'drop', 'rare', 'chest', 'levelup', 'step', 'click', 'hurt', 'spit', 'pour', 'shatter', 'furnace'];
+const GAIN = { swing: 0.4, step: 0.13, click: 0.5, hit_wood: 0.75, hit_rock: 0.6, screech: 0.32, coins: 0.45, die_husk: 0.6, die_spore: 0.7, die_brute: 0.7, roll: 0.5, hurt: 0.55, spit: 0.45, whirl: 0.6, lance: 0.5, slam: 0.8, pour: 0.75, shatter: 1, furnace: 0.75 };
 
 export class Audio {
   constructor() { this.buffers = {}; this.last = {}; this.music = null; this.wanted = null; this.muted = false; this.raw = {}; }

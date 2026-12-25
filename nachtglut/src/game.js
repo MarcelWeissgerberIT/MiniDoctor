@@ -3,9 +3,10 @@ import { Actor } from './actor.js';
 import { buildWorld, glowMap, themeOf } from './world.js';
 import { Fx } from './fx.js';
 import { Shaft, SHAFT } from './shaft.js';
-import { props, tex } from './assets.js';
+import { props, tex, models } from './assets.js';
 import { makeRng } from './rng.js';
-import { generate, flood, lineOfSight, collide, worldToCell, cellToWorld, isFloor, isBossDepth, monsterTable } from './dungeon.js';
+import { generate, flood, lineOfSight, collide, worldToCell, cellToWorld, isFloor, isBossDepth, isFinalDepth, monsterTable } from './dungeon.js';
+import { finalBrain, finalDown, updateRelease } from './final.js';
 import { rollItem, starterAxe, heroStats, mitigate, xpForLevel, rollBoons, RARITY, salvageValue, upgradeCost, itemScore, MAX_PLUS } from './items.js';
 import { MONSTERS, ELITE_NAMES, hpScale, dmgScale, bossEase, bossAdvice } from './monsters.js';
 
@@ -85,6 +86,7 @@ export class Game {
     this.lanceMat = new THREE.MeshBasicMaterial({ color: 0xffb060 });
     this.sporeGeo = new THREE.IcosahedronGeometry(0.24, 1);
     this.sporeMat = new THREE.MeshBasicMaterial({ color: 0xff7af5 });
+    this.emberMat = new THREE.MeshBasicMaterial({ color: 0xff8a2c });
     this.beamGeo = new THREE.CylinderGeometry(0.07, 0.16, 3, 8, 1, true).translate(0, 1.5, 0);
     this.resetHero();
   }
@@ -106,7 +108,7 @@ export class Game {
   }
 
   resetHero() {
-    this.hero = { x: 0, y: 0, r: 0.42, face: Math.PI / 2, level: 1, xp: 0, xpNext: xpForLevel(1), copper: 0, equip: { waffe: starterAxe() }, bag: [], boons: {}, pendingBoons: 0, best: 1, tries: {}, prep: 0, kills: 0, hp: 1, energy: 1, potions: 3, fresh: 0 };
+    this.hero = { x: 0, y: 0, r: 0.42, face: Math.PI / 2, level: 1, xp: 0, xpNext: xpForLevel(1), copper: 0, equip: { waffe: starterAxe() }, bag: [], boons: {}, pendingBoons: 0, best: 1, tries: {}, prep: 0, fin: 0, won: false, kills: 0, hp: 1, energy: 1, potions: 3, fresh: 0 };
     this.refresh(true);
     this.depth = 1;
   }
@@ -123,8 +125,8 @@ export class Game {
 
   // ---------- Spielstand ----------
   save() {
-    const { level, xp, copper, equip, bag, boons, pendingBoons, best, tries, prep } = this.hero;
-    try { localStorage.setItem('nachtglut.save', JSON.stringify({ v: 1, level, xp, copper, equip, bag, boons, pendingBoons, best, tries, prep, depth: this.depth })); } catch { /* privater Modus: dann eben ohne */ }
+    const { level, xp, copper, equip, bag, boons, pendingBoons, best, tries, prep, fin, won } = this.hero;
+    try { localStorage.setItem('nachtglut.save', JSON.stringify({ v: 1, level, xp, copper, equip, bag, boons, pendingBoons, best, tries, prep, fin, won, depth: this.depth })); } catch { /* privater Modus: dann eben ohne */ }
   }
   static peek() { try { const s = JSON.parse(localStorage.getItem('nachtglut.save')); return s?.v === 1 ? s : null; } catch { return null; } }
   restore(s) {
@@ -151,6 +153,9 @@ export class Game {
     const lv = this.level = generate(depth, (Math.random() * 2 ** 32) >>> 0);
     // Die Vorratskiste vor dem Boss gibt es je Boss nur einmal
     if (lv.boss && h.prep >= depth) lv.props = lv.props.filter((p) => !p.prep);
+    // Ein besiegter Endboss steht nicht wieder auf: Der Weg bleibt offen
+    const beaten = isFinalDepth(depth) && h.fin >= depth;
+    if (beaten) lv.spawns = [];
     this.world = buildWorld(lv);
     this.sky.color.set(themeOf(depth, lv.boss).sky);
     this.scene.add(this.world.group);
@@ -165,8 +170,10 @@ export class Game {
     this.actor.play('idle', { fade: 0 });
     for (const s of lv.spawns) this.spawn(s.type, s.x, s.y, s.elite, false, s.guard);
     this.guard = this.enemies.find((e) => e.guard) || null;
-    this.openExit(!lv.boss && !this.guard);
-    this.boss = this.enemies.find((e) => e.type === 'boss') || null;
+    this.openExit(beaten || (!lv.boss && !this.guard));
+    this.night = this.nightTo = 0;
+    this.release = beaten && !h.won ? { x: this.exit.x, y: this.exit.y + 6, t: 0 } : null;
+    this.boss = this.enemies.find((e) => e.big) || null;
     this.bossSeen = false;
     this.flow = new Int16Array(lv.w * lv.h); this.flowT = 0;
     this.hud.mapReset(lv); this.hud.depth(depth); this.hud.boss(null);
@@ -174,7 +181,7 @@ export class Game {
     this.cine = null; this.cineEnd = null; this.shaft.group.visible = false;
     this.running = true; this.paused = false; this.over = false;
     this.input.reset();
-    this.audio.playMusic(lv.boss ? null : 'music_mine');
+    this.audio.playMusic(lv.boss && !beaten ? null : 'music_mine');
     this.place = themeOf(depth, lv.boss).name;
     this.save();
   }
@@ -186,11 +193,16 @@ export class Game {
 
   spawn(type, x, y, elite, awake = false, guard = false) {
     const m = MONSTERS[type], d = this.depth;
-    const scale = type === 'boss' ? 1 : guard ? 1.5 : elite ? 1.32 : rnd(0.94, 1.07);
-    const actor = new Actor(type, m.h * scale);
-    const hp = m.hp * hpScale(d) * (guard ? 4.6 : elite ? 3.2 : 1) * (type === 'boss' ? (0.79 + d * 0.07) * bossEase(this.hero.tries[d]) : 1);
-    const e = { ...m, type, elite, guard, actor, x, y, r: m.r * scale, face: rnd(0, TAU), hp, maxHp: hp, dmg: m.dmg * dmgScale(d) * (elite ? 1.3 : 1) * (type === 'boss' ? 0.4 + 0.6 * bossEase(this.hero.tries[d]) : 1), range: m.range * scale, state: 'idle', t: rnd(0, 1), cdT: rnd(0.2, 1), awake, kx: 0, ky: 0, burn: 0, burnT: 0, stun: 0, phase: 0 };
+    const scale = m.big ? 1 : guard ? 1.5 : elite ? 1.32 : rnd(0.94, 1.07);
+    const actor = new Actor(models[type] ? type : 'boss', m.h * scale);
+    const hp = m.hp * hpScale(d) * (guard ? 4.6 : elite ? 3.2 : 1) * (m.big ? (0.79 + d * 0.07) * bossEase(this.hero.tries[d]) : 1);
+    const e = { ...m, type, elite, guard, actor, x, y, r: m.r * scale, face: rnd(0, TAU), hp, maxHp: hp, dmg: m.dmg * dmgScale(d) * (elite ? 1.3 : 1) * (m.big ? 0.4 + 0.6 * bossEase(this.hero.tries[d]) : 1), range: m.range * scale, state: 'idle', t: rnd(0, 1), cdT: rnd(0.2, 1), awake, kx: 0, ky: 0, burn: 0, burnT: 0, stun: 0, phase: 0 };
     if (elite) { const n = ELITE_NAMES[Math.floor(Math.random() * ELITE_NAMES.length)]; e.title = guard ? `${n}, Wächter des Schachts` : `${n}, ${m.name}`; actor.u.uTint.value.set(0xff5a1a).multiplyScalar(0.55); }
+    if (type === 'final') { // die Brust ist eine Lichtquelle
+      e.face = Math.PI / 2;
+      this.world.emitters.push(e.light = { x, y, h: 2.6, color: 0xff7a28, power: 34, dist: 13, flicker: true });
+      if (d > 12) { e.name = 'Schatten des Nachtgießers'; actor.u.uTint.value.set(0x20c0b0).multiplyScalar(0.5); }
+    }
     actor.root.position.set(x, 0, y);
     actor.root.rotation.y = Math.PI / 2 - e.face;
     this.scene.add(actor.root);
@@ -216,6 +228,7 @@ export class Game {
     this.updateZones(dt);
     this.updateVents(dt);
     this.updateFight(dt);
+    updateRelease(this, dt);
     this.updateLights(dt);
     this.fx.update(dt);
     this.updateCamera(dt);
@@ -401,7 +414,8 @@ export class Game {
     }
     const atExit = Math.hypot(this.exit.x - h.x, this.exit.y - h.y) < 2, advice = bossAdvice(this.depth + 1);
     if (atExit && this.guard) hint = { text: 'Versiegelt vom Wächter', sealed: true };
-    if (atExit && this.exit.open) hint = { text: isBossDepth(this.depth + 1) && h.level < advice ? `Hinab zum Boss (ratsam ab Stufe ${advice})` : `Hinab zu Sohle ${this.depth + 1}`, exit: true };
+    if (atExit && this.exit.open) hint = { text: isBossDepth(this.depth + 1) && h.level < advice ? `Hinab zum ${isFinalDepth(this.depth + 1) ? 'Endboss' : 'Boss'} (ratsam ab Stufe ${advice})` : isFinalDepth(this.depth + 1) ? 'Hinab zum Endboss' : `Hinab zu Sohle ${this.depth + 1}`, exit: true };
+    if (atExit && this.exit.open && isFinalDepth(this.depth) && !h.won) hint = { text: 'Den Feuern folgen', ending: true };
     if (this.level.boss && !h.dead) {
       const ux = cellToWorld(this.level.start.x), uy = cellToWorld(this.level.start.y), d = Math.hypot(ux - h.x, uy - h.y);
       if (d < 4 && Math.random() < dt * 12) this.fx.spark(ux + rnd(-0.7, 0.7), 0.2, uy + rnd(-0.7, 0.7), 0, rnd(2, 4), 0, 0.2, 1.1, 0.25, 0.8, 1.1, 0, 0);
@@ -456,14 +470,14 @@ export class Game {
     this.hud.number(Math.round(dmg), e.x, e.h * 0.8, e.y, crit ? 'crit' : '');
     if (!dot) {
       e.actor.hitFlash(crit ? 0.5 : 0.28);
-      const d = Math.hypot(dx, dy) || 1, k = knock / (e.type === 'boss' ? 14 : e.type === 'brute' ? 3.5 : e.elite ? 2 : 1);
+      const d = Math.hypot(dx, dy) || 1, k = knock / (e.big ? 14 : e.type === 'brute' ? 3.5 : e.elite ? 2 : 1);
       e.kx += (dx / d) * k; e.ky += (dy / d) * k;
       this.fx.burst(e.x - (dx / d) * e.r * 0.6, e.h * 0.55, e.y - (dy / d) * e.r * 0.6, e.color, crit ? 16 : 8, 5.5, 0.22, 0.4);
       this.fx.burst(e.x, e.h * 0.55, e.y, 0xff9a40, crit ? 10 : 4, 6, 0.18, 0.3);
       this.audio.play(e.hit, { rate: crit ? 0.85 : 1, vary: 0.15, pan: (e.x - this.hero.x) / 9 });
       if (this.hero.boons.brand) { e.burn = 3; }
-      const interruptible = e.type !== 'boss' && (e.state !== 'wind' || heavy) && !(e.type === 'brute' && !heavy) && !(e.elite && !heavy);
-      if (e.type !== 'boss' && stun) e.stun = Math.max(e.stun, stun);
+      const interruptible = !e.big && (e.state !== 'wind' || heavy) && !(e.type === 'brute' && !heavy) && !(e.elite && !heavy);
+      if (!e.big && stun) e.stun = Math.max(e.stun, stun);
       if (interruptible && e.hp > 0) { this.fx.cancelWarn(e.warnFx); e.warnFx = null; e.state = 'hit'; e.t = 0; e.dur = heavy ? 0.5 : 0.28; e.actor.play('hit', { once: true, duration: e.dur * 1.3, from: 0.05, to: 0.6, fade: 0.05 }); }
     }
     if (e.hp <= 0) this.kill(e);
@@ -474,18 +488,18 @@ export class Game {
     const h = this.hero;
     e.dead = true; e.t = 0; e.state = 'dead'; h.kills++;
     this.fx.cancelWarn(e.warnFx);
-    e.actor.play('die', { once: true, duration: e.type === 'boss' ? 2.6 : 1.15, to: 0.85, fade: 0.08 });
-    this.fx.burst(e.x, e.h * 0.5, e.y, e.color, e.type === 'boss' ? 120 : 24, 6.5, 0.28, 0.8);
+    e.actor.play('die', { once: true, duration: e.big ? 2.6 : 1.15, to: 0.85, fade: 0.08 });
+    this.fx.burst(e.x, e.h * 0.5, e.y, e.color, e.big ? 120 : 24, 6.5, 0.28, 0.8);
     this.audio.play(e.die, { rate: e.die === 'screech' ? 0.8 : 1, pan: (e.x - h.x) / 9 });
     this.gainXp(Math.round(e.xp * (1 + (this.depth - 1) * 0.22) * (e.elite ? 3 : 1)));
     h.energy = Math.min(this.st.maxEnergy, h.energy + 4);
     // Beute
-    const luck = (e.type === 'boss' ? 5 : e.guard ? 3 : e.elite ? 2 : 0);
-    const n = e.type === 'boss' ? 4 : e.guard ? 2 : e.elite ? 1 + (Math.random() < 0.4) : Math.random() < 0.13 ? 1 : 0;
-    for (let i = 0; i < n; i++) this.dropItem(e.x, e.y, rollItem(this.rng, this.depth, luck, i ? null : e.type === 'boss' ? (Math.random() < 0.4 ? 3 : 2) : e.guard ? (Math.random() < 0.5 ? 2 : 1) : null));
-    if (e.type === 'boss' || e.elite || Math.random() < 0.5) this.dropCopper(e.x, e.y, Math.round(rnd(3, 7) * (1 + this.depth * 0.3) * (e.type === 'boss' ? 12 : e.elite ? 4 : 1)));
+    const luck = (e.type === 'final' ? 8 : e.big ? 5 : e.guard ? 3 : e.elite ? 2 : 0);
+    const n = e.type === 'final' ? 6 : e.big ? 4 : e.guard ? 2 : e.elite ? 1 + (Math.random() < 0.4) : Math.random() < 0.13 ? 1 : 0;
+    for (let i = 0; i < n; i++) this.dropItem(e.x, e.y, rollItem(this.rng, this.depth, luck, i ? null : e.type === 'final' ? 3 : e.big ? (Math.random() < 0.4 ? 3 : 2) : e.guard ? (Math.random() < 0.5 ? 2 : 1) : null));
+    if (e.big || e.elite || Math.random() < 0.5) this.dropCopper(e.x, e.y, Math.round(rnd(3, 7) * (1 + this.depth * 0.3) * (e.big ? 12 : e.elite ? 4 : 1)));
     if (Math.random() < (e.guard ? 1 : e.elite ? 0.5 : 0.07)) this.dropFlask(e.x, e.y);
-    if (e.type === 'boss') this.bossDown();
+    if (e.type === 'final') finalDown(this, e); else if (e.big) this.bossDown();
     if (e.guard) this.guardDown(e);
   }
 
@@ -563,7 +577,7 @@ export class Game {
         this.fx.burst(v.x, 0.3, v.y, 0xc060f0, 34, 7, 0.36, 0.8); this.fx.ring(v.x, v.y, v.r * 1.15, 0.35, 0xc060f0);
         this.audio.play('spit', { rate: 0.6, vol: 0.9, pan: (v.x - h.x) / 9 });
         if (Math.hypot(h.x - v.x, h.y - v.y) < v.r + 0.1) this.hurtHero(13 * dmgScale(this.depth), v.x, v.y, 3);
-        for (const e of this.enemies) if (!e.dead && e.awake && e.type !== 'boss' && Math.hypot(e.x - v.x, e.y - v.y) < v.r + e.r * 0.5) this.hurtEnemy(e, 1.1, { dx: e.x - v.x, dy: e.y - v.y, knock: 4, stun: 0.5 });
+        for (const e of this.enemies) if (!e.dead && e.awake && !e.big && Math.hypot(e.x - v.x, e.y - v.y) < v.r + e.r * 0.5) this.hurtEnemy(e, 1.1, { dx: e.x - v.x, dy: e.y - v.y, knock: 4, stun: 0.5 });
       } });
     }
   }
@@ -608,7 +622,7 @@ export class Game {
       if (e.dead) {
         e.t += dt;
         if (e.vis) A.update(dt);
-        const hold = e.type === 'boss' ? 2.6 : 1.1;
+        const hold = e.big ? 2.6 : 1.1;
         if (e.t > hold) A.u.uDissolve.value = (e.t - hold) / 0.9;
         if (e.t > hold + 0.9) { A.dispose(); this.enemies.splice(i, 1); }
         continue;
@@ -627,7 +641,8 @@ export class Game {
       e.t += dt; e.cdT -= dt;
       let vx = 0, vy = 0;
       if (e.stun > 0) { e.stun -= dt; A.play('hit', { speed: 0.3 }); }
-      else if (e.type === 'boss') [vx, vy] = this.bossBrain(e, dt, dx, dy, d);
+      else if (e.type === 'final') [vx, vy] = finalBrain(this, e, dt, dx, dy, d);
+      else if (e.big) [vx, vy] = this.bossBrain(e, dt, dx, dy, d);
       else if (e.state === 'hit') { if (e.t >= e.dur) { e.state = 'chase'; e.cdT = Math.max(e.cdT, 0.25); } }
       else if (e.state === 'wind') {
         const f = e.t / e.dur;
@@ -774,12 +789,14 @@ export class Game {
     A.play('idle', { fade: 0.25 });
     return [0, 0];
   }
-  rain(x, y, t, dmg) {
+  rain(x, y, t, dmg, color = 0x30e0d0) {
     if (!isFloor(this.level, worldToCell(x), worldToCell(y))) return;
-    this.fx.warn(x, y, 1.7, t, 0x30e0d0);
+    this.fx.warn(x, y, 1.7, t, color);
+    const c = this.v2 ??= new THREE.Color();
     this.zones.push({ t, x, y, once: () => {
-      this.fx.ring(x, y, 2, 0.35, 0x40f0e0); this.fx.burst(x, 0.4, y, 0x50f0e0, 20, 7, 0.28, 0.5);
-      for (let i = 0; i < 10; i++) this.fx.spark(x, 5 - i * 0.45, y, 0, -4, 0, 0.45, 0.3, 0.2, 1, 0.9);
+      c.set(color);
+      this.fx.ring(x, y, 2, 0.35, color); this.fx.burst(x, 0.4, y, color, 20, 7, 0.28, 0.5);
+      for (let i = 0; i < 10; i++) this.fx.spark(x, 5 - i * 0.45, y, 0, -4, 0, 0.45, 0.3, c.r * 1.3, c.g * 1.3, c.b * 1.3);
       this.audio.play('slam', { vol: 0.45, rate: 1.5 }); this.shake = Math.max(this.shake, 0.2);
       if (Math.hypot(this.hero.x - x, this.hero.y - y) < 1.8) this.hurtHero(dmg, x, y, 4);
     } });
@@ -810,7 +827,7 @@ export class Game {
     this.shake = 1.2; this.stop = 0.35;
     this.hud.boss(null);
     this.zones = this.zones.filter((z) => z.fire);
-    for (const e of [...this.enemies]) if (e.type !== 'boss' && !e.dead) this.kill(e);
+    for (const e of [...this.enemies]) if (!e.big && !e.dead) this.kill(e);
     this.openExit(true);
     this.dropFlask(this.hero.x + 1, this.hero.y);
     setTimeout(() => {
@@ -854,7 +871,7 @@ export class Game {
       this.setPaused(true);
       const again = (depth) => () => { this.audio.stopVoice(); this.hud.subtitle('', 0); this.hud.hide(); h.kills = 0; this.refresh(true); this.travel(depth, 'kindle'); };
       // Auf der Boss-Sohle gibt es kaum Erfahrung: Rückweg anbieten, damit niemand festsitzt
-      this.hud.death({ depth: this.depth, kills: h.kills, lost, weak, go: again(this.depth), up: this.level.boss ? again(this.depth - 1) : null });
+      this.hud.death({ depth: this.depth, kills: h.kills, lost, weak, who: this.boss?.name, go: again(this.depth), up: this.level.boss ? again(this.depth - 1) : null });
     }, 3000);
   }
   heal(n, quiet) {
@@ -872,11 +889,12 @@ export class Game {
   }
 
   // ---------- Geschosse, Flächen ----------
-  shoot(mine, x, y, a, speed, power) {
-    const mesh = new THREE.Mesh(mine ? this.lanceGeo : this.sporeGeo, mine ? this.lanceMat : this.sporeMat);
+  shoot(mine, x, y, a, speed, power, fiery = false) {
+    const mesh = new THREE.Mesh(mine ? this.lanceGeo : this.sporeGeo, mine ? this.lanceMat : fiery ? this.emberMat : this.sporeMat);
+    if (fiery) mesh.scale.setScalar(1.25);
     mesh.position.set(x, 1, y); mesh.rotation.y = -a;
     this.scene.add(mesh);
-    this.shots.push({ mine, mesh, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, t: mine ? 0.95 : 2.4, power, seen: new Set() });
+    this.shots.push({ mine, fiery, mesh, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, t: mine ? 0.95 : 2.4, power, seen: new Set() });
   }
   updateShots(dt) {
     const h = this.hero;
@@ -897,22 +915,24 @@ export class Game {
         if (this.smashBarrels(s.x, s.y, 0.4)) end = true;
       } else {
         s.mesh.rotation.x += dt * 5;
-        if (Math.random() < 0.6) this.fx.spark(s.x, 1, s.y, 0, 0.3, 0, 0.3, 0.45, 0.85, 0.2, 0.8);
+        if (Math.random() < 0.6) this.fx.spark(s.x, 1, s.y, 0, 0.3, 0, s.fiery ? 0.5 : 0.3, 0.45, s.fiery ? 1.5 : 0.85, s.fiery ? 0.45 : 0.2, s.fiery ? 0.08 : 0.8);
         if (!h.dead && Math.hypot(h.x - s.x, h.y - s.y) < h.r + 0.3) { if (h.inv <= 0 || h.state !== 'roll') { this.hurtHero(s.power, s.x, s.y, 2); end = true; } }
       }
-      if (end) { this.fx.burst(s.x, 1, s.y, s.mine ? 0xff8a30 : 0xe060e0, 16, 5, 0.26, 0.4); s.mesh.removeFromParent(); this.shots.splice(i, 1); }
+      if (end) { this.fx.burst(s.x, 1, s.y, s.mine || s.fiery ? 0xff8a30 : 0xe060e0, 16, 5, 0.26, 0.4); s.mesh.removeFromParent(); this.shots.splice(i, 1); }
     }
   }
   addFire(x, y, r, dur, mul) { this.fx.fire(x, y, r, dur); this.zones.push({ fire: true, x, y, r, t: dur, tick: 0.1, mul }); }
+  addLava(x, y, r, dur, dmg) { this.fx.lava(x, y, r, dur); this.zones.push({ lava: true, x, y, r, t: dur, tick: 0.35, dmg }); }
   updateZones(dt) {
     const h = this.hero;
     for (const z of [...this.zones]) {
       z.t -= dt;
       if (z.fire && (z.tick -= dt) <= 0) { z.tick = 0.5; for (const e of this.enemies) if (!e.dead && Math.hypot(e.x - z.x, e.y - z.y) < z.r + e.r) this.hurtEnemy(e, z.mul, { dot: true }); }
+      if (z.lava && (z.tick -= dt) <= 0 && Math.hypot(h.x - z.x, h.y - z.y) < z.r + 0.1) { z.tick = 0.45; this.hurtHero(z.dmg, z.x, z.y); }
       if (z.wave) {
         const r0 = z.r; z.r += dt * 8.5;
-        for (let i = 0; i < 10; i++) { const a = rnd(0, TAU); this.fx.spark(z.x + Math.cos(a) * z.r, 0.35, z.y + Math.sin(a) * z.r, Math.cos(a) * 3, rnd(0.5, 2.2), Math.sin(a) * 3, 0.42, 0.32, 0.2, 1.1, 1); }
-        if (!z.ringT || (z.ringT -= dt) <= 0) { z.ringT = 0.12; this.fx.ring(z.x, z.y, z.r + 1.2, 0.2, 0x38e8d8); }
+        for (let i = 0; i < 10; i++) { const a = rnd(0, TAU); this.fx.spark(z.x + Math.cos(a) * z.r, 0.35, z.y + Math.sin(a) * z.r, Math.cos(a) * 3, rnd(0.5, 2.2), Math.sin(a) * 3, 0.42, 0.32, z.fiery ? 1.6 : 0.2, z.fiery ? 0.6 : 1.1, z.fiery ? 0.12 : 1); }
+        if (!z.ringT || (z.ringT -= dt) <= 0) { z.ringT = 0.12; this.fx.ring(z.x, z.y, z.r + 1.2, 0.2, z.fiery ? 0xff8a30 : 0x38e8d8); }
         const d = Math.hypot(h.x - z.x, h.y - z.y);
         if (d > r0 - 0.35 && d < z.r + 0.35 && !z.hit) { if (h.inv <= 0) { z.hit = true; this.hurtHero(z.dmg, z.x, z.y, 6); } }
         if (z.r > 15) z.t = 0;
@@ -1011,6 +1031,7 @@ export class Game {
     if (!t) return;
     if (t.up) return this.travel(this.depth - 1, 'rise');
     if (t.sealed) { this.audio.play('hit_rock', { rate: 0.7 }); return this.hud.toast('Der Wächter hält den Schacht verschlossen', '#ff8a3c'); }
+    if (t.ending) return this.onEnding();
     if (t.exit) return this.travel(this.depth + 1, 'jump');
     if (t.p.type === 'bell') return this.ringBell(t.p);
     if (t.p.type === 'shrine') return this.blessing(t.p);
@@ -1049,7 +1070,8 @@ export class Game {
       if (d > 0.3) h.face = Math.atan2(this.exit.y - h.y, this.exit.x - h.x);
       A.play('slam', { once: true, duration: 0.75, from: 0.04, to: 0.3, fade: 0.12 });
       this.audio.play('swing', { rate: 0.6 });
-    } else if (name === 'rise') {
+    } else if (name === 'rise' || name === 'ascend') {
+      c.at = name === 'rise' ? { x: cellToWorld(this.level.start.x), y: cellToWorld(this.level.start.y) } : this.exit;
       this.hud.use(null);
       A.play('slam', { once: true, duration: 1.1, from: 0.04, to: 0.3, fade: 0.12 });
       this.audio.play('whirl', { rate: 0.7 });
@@ -1107,12 +1129,12 @@ export class Game {
         this.zoom += (0.62 - this.zoom) * (1 - Math.exp(-dt * 4));
         this.v.set(this.exit.x, 0, this.exit.y);
         light = 1 - fall * 1.6;
-      } else if (c.name === 'rise') {
-        const ux = cellToWorld(this.level.start.x), uy = cellToWorld(this.level.start.y), f = Math.min(1, c.t / 0.4), lift = Math.max(0, c.t - 0.35);
+      } else if (c.at) {
+        const ux = c.at.x, uy = c.at.y, warm = c.name === 'ascend', f = Math.min(1, c.t / 0.4), lift = Math.max(0, c.t - 0.35);
         h.x = c.x + (ux - c.x) * f; h.y = c.y + (uy - c.y) * f;
         P.set(h.x, lift * lift * 11, h.y);
         h.face += dt * (2 + lift * 9);
-        for (let i = 0; i < 3; i++) this.fx.spark(ux + rnd(-0.8, 0.8), rnd(0, 1), uy + rnd(-0.8, 0.8), 0, rnd(6, 11), 0, 0.24, 0.6, 0.25, 0.9, 1.2, 0, 0);
+        for (let i = 0; i < 3; i++) this.fx.spark(ux + rnd(-0.8, 0.8), rnd(0, 1), uy + rnd(-0.8, 0.8), 0, rnd(6, 11), 0, warm ? 0.4 : 0.24, 0.6, warm ? 1.7 : 0.25, warm ? 0.7 : 0.9, warm ? 0.18 : 1.2, 0, 0);
         this.zoom += (0.75 - this.zoom) * (1 - Math.exp(-dt * 4));
         this.v.set(ux, 0, uy);
       } else if (c.name === 'land') {
@@ -1145,7 +1167,7 @@ export class Game {
     }
     this.fx.update(dt);
     if (c.t >= c.dur - c.early && this.cineEnd) { const r = this.cineEnd; this.cineEnd = null; r(); }
-    if (c.t >= c.dur && c.name !== 'shaft' && c.name !== 'jump' && c.name !== 'rise') this.endCine();
+    if (c.t >= c.dur && c.name !== 'shaft' && c.name !== 'jump' && !c.at) this.endCine();
   }
   endCine() {
     const h = this.hero;
@@ -1162,6 +1184,11 @@ export class Game {
   updateLights(dt) {
     const h = this.hero, t = this.time;
     this.heroLight.position.set(h.x + 0.4, 3.7, h.y + 1.7);
+    // Letzte Phase des Nachtgießers: Alles Licht außer der eigenen Glut und seiner Brust versiegt
+    this.night += ((this.nightTo || 0) - this.night) * (1 - Math.exp(-dt * 1.6));
+    const day = 1 - this.night;
+    this.sky.intensity = 1.5 * (0.3 + 0.7 * day);
+    if (!this.cine) this.sun.intensity = 1.15 * (0.15 + 0.85 * day);
     this.heroLight.intensity = h.dead ? Math.max(3, this.heroLight.intensity - dt * 14) : 46 + Math.sin(t * 9) * 2 + Math.sin(t * 23) * 1.4;
     this.heroGlow.position.set(h.x, 0.055, h.y);
     this.fxLight.intensity *= Math.exp(-dt * 7);
@@ -1177,7 +1204,7 @@ export class Game {
       if (!l.visible) return;
       if (!e || e.d > 16) { l.intensity = 0; return; }
       l.position.set(e.x, e.h, e.y); l.color.set(e.color); l.distance = e.dist;
-      l.intensity = e.power * Math.min(1, (16 - e.d) / 4) * (e.flicker ? 0.85 + 0.15 * Math.sin(t * 11 + e.x) * Math.sin(t * 7.3) : 0.9 + 0.1 * Math.sin(t * 1.6 + e.x));
+      l.intensity = e.power * Math.min(1, (16 - e.d) / 4) * (this.night > 0.01 && e !== this.boss?.light ? 0.15 + 0.85 * day : 1) * (e.flicker ? 0.85 + 0.15 * Math.sin(t * 11 + e.x) * Math.sin(t * 7.3) : 0.9 + 0.1 * Math.sin(t * 1.6 + e.x));
       if (e.brazier && Math.random() < dt * 14) this.fx.ember(e.x, 1.1, e.y, 0.35);
     });
   }
@@ -1194,8 +1221,8 @@ export class Game {
     this.v.set(h.x + m.x * 1.1, 0, h.y + m.y * 0.9);
     // Beim Boss weiter zurück und beide ins Bild nehmen
     const b = this.boss && this.boss.awake && !this.boss.dead ? this.boss : null;
-    if (b) { this.v.x += THREE.MathUtils.clamp((b.x - h.x) * 0.4, -3, 3); this.v.z += THREE.MathUtils.clamp((b.y - h.y) * 0.45, -4, 3); }
-    this.zoom += ((b ? 1.38 : 1) - this.zoom) * (1 - Math.exp(-dt * 2));
+    if (b) { this.v.x += THREE.MathUtils.clamp((b.x - h.x) * 0.4, -3, 3); this.v.z += THREE.MathUtils.clamp((b.y - h.y) * (b.h > 5 ? 0.62 : 0.45), b.h > 5 ? -6 : -4, 3); }
+    this.zoom += ((b ? (b.h > 5 ? 1.5 : 1.38) : 1) - this.zoom) * (1 - Math.exp(-dt * 2));
     this.camPos.lerp(this.v, 1 - Math.exp(-dt * (b ? 3.5 : 6)));
     this.shake = Math.max(0, this.shake - dt * 2.4);
     this.placeCamera();
@@ -1215,7 +1242,7 @@ export class Game {
     H.boon(h.dead || this.time - (h.levelAt || -9) < 3.3 ? 0 : h.pendingBoons, () => this.offerBoons());
     H.bagCount(h.fresh);
     const b = h.buff && BUFFS[h.buff.id], f = this.fight;
-    H.goal(f?.n ? `Welle ${f.n} von ${WAVES}` : this.level.boss ? '' : this.guard ? 'Besiege den Wächter' : 'Schacht offen', b ? `${b.name} ${Math.ceil(h.buff.t)} s` : '', b?.color);
+    H.goal(f?.n ? `Welle ${f.n} von ${WAVES}` : this.level.boss ? (isFinalDepth(this.depth) && this.exit.open && !h.won ? 'Folge den Feuern' : '') : this.guard ? 'Besiege den Wächter' : 'Schacht offen', b ? `${b.name} ${Math.ceil(h.buff.t)} s` : '', b?.color);
     for (const p of this.level.props) if (p.type === 'shrine' && !p.used) { p.node.rotation.y = this.time * 1.4; p.node.position.y = 2.05 + Math.sin(this.time * 2) * 0.1; }
     const c = this.renderer.domElement, w = c.clientWidth, hh = c.clientHeight;
     const project = (x, y, z) => { this.v.set(x, y, z).project(this.camera); return { x: (this.v.x * 0.5 + 0.5) * w, y: (0.5 - this.v.y * 0.5) * hh }; };
