@@ -36,9 +36,12 @@ export async function loadAll(onProgress) {
   // <img> statt fetch(blob:): läuft auch unter strenger Content-Security-Policy.
   loader.register((parser) => { parser.textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'img-textures' }; });
   const glb = async (n) => {
-    const res = await fetch(url(`models/${n}.glb`));
+    // Manche Hoster liefern .glb nicht aus: VITE_MODELS=json lädt dieselben Dateien als Base64 in JSON.
+    const json = import.meta.env.VITE_MODELS === 'json';
+    const res = await fetch(url(`models/${n}.${json ? 'json' : 'glb'}`));
     if (!res.ok) throw new Error(`${n}: HTTP ${res.status}`);
-    return loader.parseAsync(await res.arrayBuffer(), '');
+    const data = json ? Uint8Array.from(atob((await res.json()).glb), (c) => c.charCodeAt(0)).buffer : await res.arrayBuffer();
+    return loader.parseAsync(data, '');
   };
   const tl = new THREE.TextureLoader();
   await Promise.all([
