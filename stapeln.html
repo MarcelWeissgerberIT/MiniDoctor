@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Turmvisite</title>
+    <meta name="claude:search" content="Turmvisite is a one-thumb arcade stacking game in a needle-felted toy hospital world. A rescue helicopter flown by a hamster swings plush organs and medical props over a hospital bed; the player taps to drop them, turns them, and builds a tower floor by floor up into space. Also known as a tower stacking or balance game, for phones." />
+    <meta name="description" content="Staple gefilzte Organe und Arztsachen zu einem Turm, vom Behandlungsraum bis ins Weltall." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#4d9a97" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Turmvisite" />
+    <link rel="icon" href="assets/stack/icon.png" />
+    <link rel="apple-touch-icon" href="assets/stack/icon.png" />
+  </head>
+  <body>
+    <main id="stage">
+      <canvas id="view"></canvas>
+
+      <div id="hud" hidden>
+        <div id="lives" role="img"></div>
+        <div id="score" aria-live="off">0</div>
+        <button id="pause" class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg></button>
+      </div>
+      <div id="floor" hidden><span id="floor-name"></span><span id="goal"></span></div>
+      <p id="tip" hidden></p>
+      <button id="turn" class="round" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1M4.6 3.6l1.9 4.1 4.2-1.5" /></svg>
+      </button>
+
+      <section id="title" class="screen">
+        <h1><img src="assets/stack/logo.webp" alt="Turmvisite" width="900" height="523" /></h1>
+        <div class="foot">
+          <p id="best"></p>
+          <button id="play" class="cta"></button>
+          <div class="links"><button id="lang"></button><button data-toggle="music"></button><button data-toggle="sound"></button></div>
+        </div>
+      </section>
+
+      <section id="card" class="screen" hidden></section>
+    </main>
+    <script type="module" src="/src/stack/main.js"></script>
+  </body>
+</html>

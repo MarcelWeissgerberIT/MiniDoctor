@@ -15,6 +15,17 @@ npm run build    # statischer Build in dist/
 
 **Online spielen:** https://marcelweissgerberit.github.io/MiniDoctor/ (automatisches Deployment per GitHub Actions bei jedem Push)
 
+## Arcade: Turmvisite (Handyspiel)
+
+`stapeln.html` ist ein eigenständiges Stapelspiel fürs Handy im Hochformat, erreichbar über das Menü oder direkt unter `/stapeln.html`. Ein Rettungshubschrauber bringt gefilzte Organe und Arztsachen, du stapelst sie auf ein Krankenbett.
+
+- **Tippen** lässt das Teil los, der **runde Knopf** dreht es um 90° (Tastatur: Leertaste, R, P für Pause).
+- Genau mittig getroffen heißt **„Perfekt!“**: Das Teil wird festgenäht, und die Serie zählt bis ×5.
+- Stehen genug Teile, kommt nach kurzem Halten ein neues Bett oben drauf. Die Etagen wandern vom Behandlungsraum über Dächer (Böen) und Wolken (knifflige Teile) ins Weltall (weniger Schwerkraft).
+- Drei Herzen. Ein Einsturz kostet eins, egal wie viele Teile fallen. Eine geschaffte Etage gibt eins zurück.
+
+Physik: [planck](https://github.com/piqnt/planck.js) (Box2D) mit Kollisionsformen, die direkt aus den Bildumrissen berechnet werden. Bilder, Musik und Effekte: Higgsfield. `tools/process-stack.mjs` macht aus den Rohdateien Atlas, Formen und Ton. Regeln stehen in `src/stack/sim.js`, Grafik in `src/stack/render.js`.
+
 ## Ablauf
 
 Nach jedem Drop folgt eine **animierte Anreise durch den Kreislauf**: Arm-Vene → obere Hohlvene → rechter Vorhof → Trikuspidalklappe → rechte Kammer → Lungenkapillaren (Gasaustausch, die Blutkörperchen werden hellrot) → linkes Herz → Aorta → Zielort (Herzkranzgefäß, Magen, Bein, Lunge oder über die Halsschlagader ins Gehirn). Im Herzen sieht man schlagende Kammerwände, Muskelbälkchen, Papillarmuskeln mit Sehnenfäden, die sich öffnenden Klappen und die Abgänge der Herzkranzgefäße – jeweils beschriftet. Eine Körperkarte zeigt die Route mit blinkender Position („Du bist hier“); auch während der Missionen zeigt eine kleine Karte den Einsatzort. Leertaste überspringt, Shift beschleunigt.

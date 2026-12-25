@@ -120,6 +120,7 @@ function renderMenu() {
             .map((k) => `<button class="btn sm" data-train="${k}">${t(NAME[k] + '_name')}</button>`)
             .join('')}</div>
         </details>
+        <a class="btn" href="stapeln.html">${t('arcade')}</a>
       </div>
       <div class="settings">
         <label>${t('language')}:

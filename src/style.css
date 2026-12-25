@@ -90,7 +90,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #07070c; col
 .training .choices { margin-top: .5em; }
 .settings { display: flex; flex-direction: column; gap: .5em; margin: 1em 0; }
 .scale, .controls, .credit { font-size: .85em; opacity: .75; line-height: 1.5; }
-.btn { font: inherit; color: var(--ink); background: rgba(127, 243, 255, 0.08); border: 1px solid rgba(127, 243, 255, 0.45); border-radius: 8px; padding: .55em 1.1em; cursor: pointer; transition: background .15s; }
+.btn { font: inherit; text-decoration: none; color: var(--ink); background: rgba(127, 243, 255, 0.08); border: 1px solid rgba(127, 243, 255, 0.45); border-radius: 8px; padding: .55em 1.1em; cursor: pointer; transition: background .15s; }
 .btn:hover { background: rgba(127, 243, 255, 0.2); }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn.primary { background: linear-gradient(180deg, #3fe4ff, #1aa6bb); color: #032027; border: none; font-weight: 700; }
