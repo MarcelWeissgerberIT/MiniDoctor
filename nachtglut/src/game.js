@@ -1,19 +1,27 @@
 import * as THREE from 'three';
 import { Actor } from './actor.js';
-import { buildWorld, glowMap } from './world.js';
+import { buildWorld, glowMap, themeOf } from './world.js';
 import { Fx } from './fx.js';
 import { Shaft, SHAFT } from './shaft.js';
 import { props, tex } from './assets.js';
 import { makeRng } from './rng.js';
 import { generate, flood, lineOfSight, collide, worldToCell, cellToWorld, isFloor, isBossDepth, monsterTable } from './dungeon.js';
 import { rollItem, starterAxe, heroStats, mitigate, xpForLevel, rollBoons, RARITY, salvageValue, upgradeCost, itemScore, MAX_PLUS } from './items.js';
-import { MONSTERS, ELITE_NAMES, hpScale, dmgScale } from './monsters.js';
+import { MONSTERS, ELITE_NAMES, hpScale, dmgScale, bossEase, bossAdvice } from './monsters.js';
 
 const TAU = Math.PI * 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const SKILLS = { lance: { cost: 14, cd: 0.7, level: 1 }, whirl: { cost: 26, cd: 2.2, level: 2 }, quake: { cost: 38, cd: 6, level: 4 }, roll: { cost: 0, cd: 1.0, level: 1 } };
 const BAG = 20;
+const WAVES = 3;
+// Segen der Runensteine, für begrenzte Zeit
+const BUFFS = {
+  zorn: { name: 'Zorn', text: '+40 % Schaden', color: '#ff8a5a' },
+  eile: { name: 'Eile', text: 'schneller laufen und zuschlagen', color: '#8ff0e0' },
+  rinde: { name: 'Steinhaut', text: '45 % weniger Schaden', color: '#c9b8ff' },
+};
+const BUFF_TIME = 50;
 // Angriffskette: Clip, Ausschnitt [Anfang, Treffer, Ende], Dauer, Trefferzeitpunkt (Anteil), Schaden, Bogen
 const COMBO = [
   { clip: 'atk1', win: [0.16, 0.25, 0.37], dur: 0.42, hit: 0.42, mul: 1, arc: 2.3, dir: 1 },
@@ -34,7 +42,8 @@ export class Game {
     this.running = false; this.paused = false;
     this.v = new THREE.Vector3();
 
-    this.scene.add(new THREE.HemisphereLight(0x7fb4bc, 0x33261c, 1.5));
+    this.sky = new THREE.HemisphereLight(0x7fb4bc, 0x33261c, 1.5);
+    this.scene.add(this.sky);
     const sun = this.sun = new THREE.DirectionalLight(0x9fd0e0, 1.15);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -81,21 +90,25 @@ export class Game {
   }
 
   resetHero() {
-    this.hero = { x: 0, y: 0, r: 0.42, face: Math.PI / 2, level: 1, xp: 0, xpNext: xpForLevel(1), copper: 0, equip: { waffe: starterAxe() }, bag: [], boons: {}, pendingBoons: 0, best: 1, kills: 0, hp: 1, energy: 1, potions: 3, fresh: 0 };
+    this.hero = { x: 0, y: 0, r: 0.42, face: Math.PI / 2, level: 1, xp: 0, xpNext: xpForLevel(1), copper: 0, equip: { waffe: starterAxe() }, bag: [], boons: {}, pendingBoons: 0, best: 1, tries: {}, prep: 0, kills: 0, hp: 1, energy: 1, potions: 3, fresh: 0 };
     this.refresh(true);
     this.depth = 1;
   }
   refresh(full) {
     const h = this.hero;
-    this.st = heroStats(h.level, h.equip, h.boons);
+    const st = this.st = heroStats(h.level, h.equip, h.boons);
+    st.taken = 1;
+    if (h.buff?.id === 'zorn') { st.dmgMin *= 1.4; st.dmgMax *= 1.4; }
+    if (h.buff?.id === 'eile') { st.haste *= 1.3; st.speed *= 1.2; }
+    if (h.buff?.id === 'rinde') st.taken = 0.55;
     if (full) { h.hp = this.st.maxHp; h.energy = this.st.maxEnergy; h.potions = this.st.potions; }
     h.hp = Math.min(h.hp, this.st.maxHp);
   }
 
   // ---------- Spielstand ----------
   save() {
-    const { level, xp, copper, equip, bag, boons, pendingBoons, best } = this.hero;
-    try { localStorage.setItem('nachtglut.save', JSON.stringify({ v: 1, level, xp, copper, equip, bag, boons, pendingBoons, best, depth: this.depth })); } catch { /* privater Modus: dann eben ohne */ }
+    const { level, xp, copper, equip, bag, boons, pendingBoons, best, tries, prep } = this.hero;
+    try { localStorage.setItem('nachtglut.save', JSON.stringify({ v: 1, level, xp, copper, equip, bag, boons, pendingBoons, best, tries, prep, depth: this.depth })); } catch { /* privater Modus: dann eben ohne */ }
   }
   static peek() { try { const s = JSON.parse(localStorage.getItem('nachtglut.save')); return s?.v === 1 ? s : null; } catch { return null; } }
   restore(s) {
@@ -120,17 +133,23 @@ export class Game {
     this.world?.dispose();
     this.rng = makeRng((Math.random() * 2 ** 32) >>> 0);
     const lv = this.level = generate(depth, (Math.random() * 2 ** 32) >>> 0);
+    // Die Vorratskiste vor dem Boss gibt es je Boss nur einmal
+    if (lv.boss && h.prep >= depth) lv.props = lv.props.filter((p) => !p.prep);
     this.world = buildWorld(lv);
+    this.sky.color.set(themeOf(depth, lv.boss).sky);
     this.scene.add(this.world.group);
     this.exit = this.world.exit;
-    this.openExit(!lv.boss);
+    if (h.buff) { h.buff = null; this.refresh(); }
+    this.fight = null;
     h.x = cellToWorld(lv.start.x); h.y = cellToWorld(lv.start.y);
     if (lv.boss) h.y += 2;
     h.face = -Math.PI / 2; h.state = 'idle'; h.t = 0; h.dead = false; h.inv = 1; h.combo = 0; h.cd = { lance: 0, whirl: 0, quake: 0, roll: 0, potion: 0 };
     h.step = 0; h.buffer = null; h.vx = h.vy = 0;
     this.actor.u.uDissolve.value = 0;
     this.actor.play('idle', { fade: 0 });
-    for (const s of lv.spawns) this.spawn(s.type, s.x, s.y, s.elite);
+    for (const s of lv.spawns) this.spawn(s.type, s.x, s.y, s.elite, false, s.guard);
+    this.guard = this.enemies.find((e) => e.guard) || null;
+    this.openExit(!lv.boss && !this.guard);
     this.boss = this.enemies.find((e) => e.type === 'boss') || null;
     this.bossSeen = false;
     this.flow = new Int16Array(lv.w * lv.h); this.flowT = 0;
@@ -140,7 +159,7 @@ export class Game {
     this.running = true; this.paused = false; this.over = false;
     this.input.reset();
     this.audio.playMusic(lv.boss ? null : 'music_mine');
-    this.place = lv.boss ? 'Etwas läutet in der Tiefe' : ['Die alten Stollen', 'Wo die Wurzeln wachsen', 'Kupfergrund', 'Das Pilzgewölbe', 'Der stille Schacht'][(depth * 7) % 5];
+    this.place = themeOf(depth, lv.boss).name;
     this.save();
   }
   openExit(open) {
@@ -149,13 +168,13 @@ export class Game {
     this.exit.emitter.power = open ? 16 : 0;
   }
 
-  spawn(type, x, y, elite, awake = false) {
+  spawn(type, x, y, elite, awake = false, guard = false) {
     const m = MONSTERS[type], d = this.depth;
-    const scale = type === 'boss' ? 1 : elite ? 1.32 : rnd(0.94, 1.07);
+    const scale = type === 'boss' ? 1 : guard ? 1.5 : elite ? 1.32 : rnd(0.94, 1.07);
     const actor = new Actor(type, m.h * scale);
-    const hp = m.hp * hpScale(d) * (elite ? 3.2 : 1) * (type === 'boss' ? 0.79 + d * 0.07 : 1);
-    const e = { ...m, type, elite, actor, x, y, r: m.r * scale, face: rnd(0, TAU), hp, maxHp: hp, dmg: m.dmg * dmgScale(d) * (elite ? 1.3 : 1), range: m.range * scale, state: 'idle', t: rnd(0, 1), cdT: rnd(0.2, 1), awake, kx: 0, ky: 0, burn: 0, burnT: 0, stun: 0, phase: 0 };
-    if (elite) { e.title = `${ELITE_NAMES[Math.floor(Math.random() * ELITE_NAMES.length)]}, ${m.name}`; actor.u.uTint.value.set(0xff5a1a).multiplyScalar(0.55); }
+    const hp = m.hp * hpScale(d) * (guard ? 4.6 : elite ? 3.2 : 1) * (type === 'boss' ? (0.79 + d * 0.07) * bossEase(this.hero.tries[d]) : 1);
+    const e = { ...m, type, elite, guard, actor, x, y, r: m.r * scale, face: rnd(0, TAU), hp, maxHp: hp, dmg: m.dmg * dmgScale(d) * (elite ? 1.3 : 1) * (type === 'boss' ? 0.4 + 0.6 * bossEase(this.hero.tries[d]) : 1), range: m.range * scale, state: 'idle', t: rnd(0, 1), cdT: rnd(0.2, 1), awake, kx: 0, ky: 0, burn: 0, burnT: 0, stun: 0, phase: 0 };
+    if (elite) { const n = ELITE_NAMES[Math.floor(Math.random() * ELITE_NAMES.length)]; e.title = guard ? `${n}, Wächter des Schachts` : `${n}, ${m.name}`; actor.u.uTint.value.set(0xff5a1a).multiplyScalar(0.55); }
     actor.root.position.set(x, 0, y);
     actor.root.rotation.y = Math.PI / 2 - e.face;
     this.scene.add(actor.root);
@@ -179,6 +198,8 @@ export class Game {
     this.updateShots(dt);
     this.updateLoot(dt);
     this.updateZones(dt);
+    this.updateVents(dt);
+    this.updateFight(dt);
     this.updateLights(dt);
     this.fx.update(dt);
     this.updateCamera(dt);
@@ -278,6 +299,7 @@ export class Game {
     A.update(dt);
     if (h.dead) return;
     h.inv -= dt; h.comboT -= dt; h.t += dt;
+    if (h.buff && (h.buff.t -= dt) <= 0) { this.hud.toast(`${BUFFS[h.buff.id].name} verfliegt`, '#b9b2a6'); h.buff = null; this.refresh(); }
     for (const k in h.cd) h.cd[k] = Math.max(0, h.cd[k] - dt);
     h.energy = Math.min(st.maxEnergy, h.energy + st.energyRegen * dt);
     const mv = Math.hypot(m.x, m.y);
@@ -358,8 +380,12 @@ export class Game {
       const d = Math.hypot(p.x - h.x, p.y - h.y);
       if (p.type === 'chest' && d < 2.1) this.openChest(p);
       if (p.type === 'brazier' && d < 2.4) hint = { text: 'An der Glut rasten', p };
+      if (p.type === 'shrine' && d < 2.3) hint = { text: 'Runenstein berühren', p };
+      if (p.type === 'bell' && d < 2.7) hint = { text: `Glocke läuten (${WAVES} Wellen)`, p };
     }
-    if (this.exit.open && Math.hypot(this.exit.x - h.x, this.exit.y - h.y) < 2) hint = { text: isBossDepth(this.depth + 1) && h.level < 4 ? 'Hinab zum Boss (ratsam ab Stufe 4)' : `Hinab zu Sohle ${this.depth + 1}`, exit: true };
+    const atExit = Math.hypot(this.exit.x - h.x, this.exit.y - h.y) < 2, advice = bossAdvice(this.depth + 1);
+    if (atExit && this.guard) hint = { text: 'Versiegelt vom Wächter', sealed: true };
+    if (atExit && this.exit.open) hint = { text: isBossDepth(this.depth + 1) && h.level < advice ? `Hinab zum Boss (ratsam ab Stufe ${advice})` : `Hinab zu Sohle ${this.depth + 1}`, exit: true };
     if (this.level.boss && !h.dead) {
       const ux = cellToWorld(this.level.start.x), uy = cellToWorld(this.level.start.y), d = Math.hypot(ux - h.x, uy - h.y);
       if (d < 4 && Math.random() < dt * 12) this.fx.spark(ux + rnd(-0.7, 0.7), 0.2, uy + rnd(-0.7, 0.7), 0, rnd(2, 4), 0, 0.2, 1.1, 0.25, 0.8, 1.1, 0, 0);
@@ -438,12 +464,92 @@ export class Game {
     this.gainXp(Math.round(e.xp * (1 + (this.depth - 1) * 0.22) * (e.elite ? 3 : 1)));
     h.energy = Math.min(this.st.maxEnergy, h.energy + 4);
     // Beute
-    const luck = (e.type === 'boss' ? 5 : e.elite ? 2 : 0);
-    const n = e.type === 'boss' ? 4 : e.elite ? 1 + (Math.random() < 0.4) : Math.random() < 0.13 ? 1 : 0;
-    for (let i = 0; i < n; i++) this.dropItem(e.x, e.y, rollItem(this.rng, this.depth, luck, e.type === 'boss' && i === 0 ? (Math.random() < 0.4 ? 3 : 2) : null));
+    const luck = (e.type === 'boss' ? 5 : e.guard ? 3 : e.elite ? 2 : 0);
+    const n = e.type === 'boss' ? 4 : e.guard ? 2 : e.elite ? 1 + (Math.random() < 0.4) : Math.random() < 0.13 ? 1 : 0;
+    for (let i = 0; i < n; i++) this.dropItem(e.x, e.y, rollItem(this.rng, this.depth, luck, i ? null : e.type === 'boss' ? (Math.random() < 0.4 ? 3 : 2) : e.guard ? (Math.random() < 0.5 ? 2 : 1) : null));
     if (e.type === 'boss' || e.elite || Math.random() < 0.5) this.dropCopper(e.x, e.y, Math.round(rnd(3, 7) * (1 + this.depth * 0.3) * (e.type === 'boss' ? 12 : e.elite ? 4 : 1)));
-    if (Math.random() < (e.elite ? 0.5 : 0.07)) this.dropFlask(e.x, e.y);
+    if (Math.random() < (e.guard ? 1 : e.elite ? 0.5 : 0.07)) this.dropFlask(e.x, e.y);
     if (e.type === 'boss') this.bossDown();
+    if (e.guard) this.guardDown(e);
+  }
+
+  guardDown() {
+    this.guard = null;
+    this.openExit(true);
+    this.audio.play('bell', { rate: 1.2, vol: 0.8 }); this.shake = Math.max(this.shake, 0.6);
+    this.fx.ring(this.exit.x, this.exit.y, 6, 0.9, 0xff9a40); this.fx.burst(this.exit.x, 0.4, this.exit.y, 0xff9a40, 50, 7, 0.3, 1);
+    this.hud.banner('Das Siegel bricht', 'Der Schacht nach unten ist offen');
+  }
+
+  // ---------- Überraschungen: Hinterhalt, Glockenwellen, Sporenschlote ----------
+  // Lässt Gegner rund um einen Punkt aus dem Boden brechen.
+  rise(x, y, n, r0, r1, table = monsterTable(this.depth)) {
+    const out = [], h = this.hero;
+    for (let i = 0; i < n; i++) for (let t = 0; t < 30; t++) {
+      const a = rnd(0, TAU), r = rnd(r0, r1), px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (!isFloor(this.level, worldToCell(px), worldToCell(py)) || !lineOfSight(this.level, x, y, px, py) || Math.hypot(px - h.x, py - h.y) < 1.8) continue;
+      if (this.level.props.some((p) => !p.gone && Math.hypot(p.x - px, p.y - py) < p.r + 0.7)) continue;
+      const e = this.spawn(this.rng.weighted(table), px, py, false, true);
+      e.state = 'chase'; e.cdT = rnd(0.7, 1.6);
+      this.fx.ring(px, py, 1.8, 0.4, 0x40f0d0); this.fx.burst(px, 0.4, py, 0x40f0d0, 18, 5, 0.28, 0.6);
+      out.push(e);
+      break;
+    }
+    return out;
+  }
+  ringBell(p) {
+    p.used = true;
+    this.fight = { p, n: 0, foes: [], t: 1.1 };
+    this.audio.play('bell'); this.shake = Math.max(this.shake, 0.6); this.flashLight(p.x, p.y, 60, 0x40f0e0);
+    this.fx.ring(p.x, p.y, 7, 0.9, 0x40f0e0);
+    this.hud.banner('Sie haben es gehört', `Überstehe ${WAVES} Wellen`);
+  }
+  updateFight(dt) {
+    const f = this.fight;
+    if (!f || this.hero.dead) return;
+    if (f.n && f.foes.some((e) => !e.dead)) return;
+    if ((f.t -= dt) > 0) return;
+    const { p } = f;
+    if (f.n < WAVES) {
+      f.n++; f.t = 1.2;
+      f.foes = this.rise(p.x, p.y, Math.min(3 + f.n + Math.floor(this.depth / 3), 9), 2.4, 7);
+      this.audio.play('bell', { rate: 1 + f.n * 0.08, vol: 0.7 }); this.shake = Math.max(this.shake, 0.4);
+      return;
+    }
+    this.fight = null;
+    p.light.power = 0; p.node.material.emissive.set(0);
+    this.audio.play('chest'); this.fx.burst(p.x, 1, p.y, 0xffc060, 60, 7, 0.32, 1); this.fx.ring(p.x, p.y, 5, 0.9, 0xffb050);
+    for (let i = 0; i < 3; i++) this.dropItem(p.x, p.y + 1.2, rollItem(this.rng, this.depth, 3, i ? null : Math.random() < 0.25 ? 3 : 2));
+    this.dropCopper(p.x, p.y + 1.2, Math.round(rnd(25, 40) * (1 + this.depth * 0.3)));
+    this.dropFlask(p.x, p.y + 1.2);
+    this.hud.banner('Die Glocke zerspringt', 'Nimm dir, was sie gehütet hat');
+    this.save();
+  }
+  blessing(p) {
+    const h = this.hero, id = this.rng.pick(Object.keys(BUFFS)), b = BUFFS[id];
+    p.used = true; p.node.visible = false; p.light.power = 0;
+    h.buff = { id, t: BUFF_TIME }; this.refresh();
+    this.audio.play('levelup', { rate: 1.15, vol: 0.7 });
+    this.fx.ring(p.x, p.y, 4.5, 0.8, 0xb070ff); this.fx.burst(p.x, 2, p.y, 0xc890ff, 50, 6, 0.3, 1);
+    this.hud.toast(`${b.name}: ${b.text}`, b.color);
+  }
+  updateVents(dt) {
+    const h = this.hero;
+    for (const v of this.level.vents) {
+      if (Math.hypot(v.x - h.x, v.y - h.y) > 15) continue;
+      if (Math.random() < dt * 5) this.fx.spark(v.x + rnd(-0.4, 0.4), 0.2, v.y + rnd(-0.4, 0.4), 0, rnd(0.6, 1.4), 0, 0.3, 1, 0.7, 0.25, 0.9);
+      if ((v.t -= dt) > 0) continue;
+      v.t = rnd(3.4, 5);
+      this.fx.warn(v.x, v.y, v.r, 0.95, 0xc050ff);
+      const lv = this.level;
+      this.zones.push({ t: 0.95, x: v.x, y: v.y, once: () => {
+        if (this.level !== lv) return;
+        this.fx.burst(v.x, 0.3, v.y, 0xc060f0, 34, 7, 0.36, 0.8); this.fx.ring(v.x, v.y, v.r * 1.15, 0.35, 0xc060f0);
+        this.audio.play('spit', { rate: 0.6, vol: 0.9, pan: (v.x - h.x) / 9 });
+        if (Math.hypot(h.x - v.x, h.y - v.y) < v.r + 0.1) this.hurtHero(13 * dmgScale(this.depth), v.x, v.y, 3);
+        for (const e of this.enemies) if (!e.dead && e.awake && e.type !== 'boss' && Math.hypot(e.x - v.x, e.y - v.y) < v.r + e.r * 0.5) this.hurtEnemy(e, 1.1, { dx: e.x - v.x, dy: e.y - v.y, knock: 4, stun: 0.5 });
+      } });
+    }
   }
 
   gainXp(n) {
@@ -629,7 +735,7 @@ export class Game {
       return [Math.cos(e.face) * 11, Math.sin(e.face) * 11];
     }
     if (e.state === 'recover') { if (e.t > e.rec) { e.state = 'chase'; e.cdT = (rage ? 0.45 : 0.95) * rnd(0.7, 1.2); } return [0, 0]; }
-    if (rage && !e.raged) { e.raged = true; e.next = 'summon'; e.cdT = 0; A.u.uTint.value.set(0x20c0b0).multiplyScalar(0.5); this.audio.play('roar'); this.shake = 0.7; }
+    if (rage && !e.raged) { e.raged = true; this.dropFlask(e.x, e.y); e.next = 'summon'; e.cdT = 0; A.u.uTint.value.set(0x20c0b0).multiplyScalar(0.5); this.audio.play('roar'); this.shake = 0.7; }
     if (e.cdT <= 0) {
       const move = e.next || (d > 8 ? (Math.random() < 0.6 ? 'charge' : 'toll') : d < 4.4 ? (Math.random() < 0.62 ? 'smash' : 'toll') : ['toll', 'charge', 'rain'][Math.floor(Math.random() * 3)]);
       e.next = null; e.move = move; e.state = 'wind'; e.t = 0; e.face = Math.atan2(dy, dx);
@@ -683,6 +789,7 @@ export class Game {
     }
   }
   bossDown() {
+    delete this.hero.tries[this.depth];
     this.audio.playMusic(null); this.audio.play('bell', { rate: 0.75 }); this.audio.play('roar', { rate: 0.8 });
     this.shake = 1.2; this.stop = 0.35;
     this.hud.boss(null);
@@ -701,7 +808,7 @@ export class Game {
   hurtHero(raw, fx, fy, knock = 0) {
     const h = this.hero;
     if (h.dead || h.inv > 0) return;
-    const dmg = Math.max(1, mitigate(raw * rnd(0.88, 1.12), this.st.armor, this.depth));
+    const dmg = Math.max(1, mitigate(raw * rnd(0.88, 1.12), this.st.armor, this.depth) * this.st.taken);
     h.hp -= dmg; h.inv = 0.28;
     this.hud.number(Math.round(dmg), h.x, 1.9, h.y, 'me'); this.hud.hurt();
     this.actor.hitFlash(0.6, 0xff4020);
@@ -720,13 +827,18 @@ export class Game {
     this.audio.voice('vo_death').then((s) => s && this.hud.subtitle('„Die Glut erlischt. Aber Asche vergisst nicht.“', s));
     const lost = Math.round(h.copper * 0.25);
     h.copper -= lost;
+    // Jeder Versuch lässt den Boss angeschlagen zurück
+    const fought = this.level.boss && this.bossSeen && this.boss && !this.boss.dead;
+    if (fought) h.tries[this.depth] = (h.tries[this.depth] || 0) + 1;
+    const weak = fought ? Math.round((1 - bossEase(h.tries[this.depth])) * 100) : 0;
+    h.buff = null;
     this.save();
     setTimeout(() => {
       if (!h.dead) return;
       this.setPaused(true);
       const again = (depth) => () => { this.audio.stopVoice(); this.hud.subtitle('', 0); this.hud.hide(); h.kills = 0; this.refresh(true); this.travel(depth, 'kindle'); };
       // Auf der Boss-Sohle gibt es kaum Erfahrung: Rückweg anbieten, damit niemand festsitzt
-      this.hud.death({ depth: this.depth, kills: h.kills, lost, go: again(this.depth), up: this.level.boss ? again(this.depth - 1) : null });
+      this.hud.death({ depth: this.depth, kills: h.kills, lost, weak, go: again(this.depth), up: this.level.boss ? again(this.depth - 1) : null });
     }, 3000);
   }
   heal(n, quiet) {
@@ -811,6 +923,16 @@ export class Game {
   }
   openChest(p) {
     p.used = true;
+    if (p.prep) { // Vorrat vor dem Boss: ein starkes Stück und volle Tränke
+      this.hero.prep = this.depth;
+      this.dropItem(p.x, p.y - 1, rollItem(this.rng, this.depth + 1, 3, Math.random() < 0.25 ? 3 : 2));
+      this.hero.potions = this.st.potions;
+      this.hud.toast('Vorrat für den Kampf', '#ffb060', 15);
+    }
+    if (p.trap) {
+      this.hud.banner('Hinterhalt!'); this.audio.play('screech'); this.shake = Math.max(this.shake, 0.5);
+      this.rise(p.x, p.y, Math.min(4 + Math.floor(this.depth / 2), 8), 2.4, 5.5);
+    }
     this.audio.play('chest'); this.fx.burst(p.x, 0.9, p.y, 0xffc060, 40, 6, 0.3, 0.9); this.fx.ring(p.x, p.y, 2.6, 0.6, 0xffb050); this.flashLight(p.x, p.y, 40);
     const n = 2 + (Math.random() < 0.4);
     for (let i = 0; i < n; i++) this.dropItem(p.x, p.y + 1, rollItem(this.rng, this.depth, 2, i === 0 ? (Math.random() < 0.12 ? 3 : Math.random() < 0.55 ? 2 : 1) : null));
@@ -869,7 +991,10 @@ export class Game {
     const t = this.hint, h = this.hero;
     if (!t) return;
     if (t.up) return this.travel(this.depth - 1, 'rise');
+    if (t.sealed) { this.audio.play('hit_rock', { rate: 0.7 }); return this.hud.toast('Der Wächter hält den Schacht verschlossen', '#ff8a3c'); }
     if (t.exit) return this.travel(this.depth + 1, 'jump');
+    if (t.p.type === 'bell') return this.ringBell(t.p);
+    if (t.p.type === 'shrine') return this.blessing(t.p);
     t.p.used = true;
     h.hp = this.st.maxHp; h.energy = this.st.maxEnergy; h.potions = this.st.potions;
     this.audio.play('levelup', { rate: 0.9, vol: 0.7 }); this.fx.ring(t.p.x, t.p.y, 5, 0.9, 0xff9a40); this.fx.burst(t.p.x, 1.2, t.p.y, 0xff9a40, 60, 6, 0.3, 1.1);
@@ -1070,6 +1195,9 @@ export class Game {
     H.use(h.dead ? null : this.hint?.text || null);
     H.boon(h.dead || this.time - (h.levelAt || -9) < 3.3 ? 0 : h.pendingBoons, () => this.offerBoons());
     H.bagCount(h.fresh);
+    const b = h.buff && BUFFS[h.buff.id], f = this.fight;
+    H.goal(f?.n ? `Welle ${f.n} von ${WAVES}` : this.level.boss ? '' : this.guard ? 'Besiege den Wächter' : 'Schacht offen', b ? `${b.name} ${Math.ceil(h.buff.t)} s` : '', b?.color);
+    for (const p of this.level.props) if (p.type === 'shrine' && !p.used) { p.node.rotation.y = this.time * 1.4; p.node.position.y = 2.05 + Math.sin(this.time * 2) * 0.1; }
     const c = this.renderer.domElement, w = c.clientWidth, hh = c.clientHeight;
     const project = (x, y, z) => { this.v.set(x, y, z).project(this.camera); return { x: (this.v.x * 0.5 + 0.5) * w, y: (0.5 - this.v.y * 0.5) * hh }; };
     H.updateNumbers(dt, project);

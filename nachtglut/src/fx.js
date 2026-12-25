@@ -29,7 +29,7 @@ export class Fx {
 
     this.rings = this.pool(8, () => this.flat(new THREE.PlaneGeometry(2, 2), `
       float d=length(vUv-.5)*2.; float w=(1.-smoothstep(.93,1.,d))*smoothstep(.62,.95,d); gl_FragColor=vec4(c*w*(1.-k)*1.6,1.);`));
-    this.warns = this.pool(8, () => this.flat(new THREE.PlaneGeometry(2, 2), `
+    this.warns = this.pool(14, () => this.flat(new THREE.PlaneGeometry(2, 2), `
       float d=length(vUv-.5)*2.; float edge=(1.-smoothstep(.97,1.,d))*smoothstep(.9,.95,d); float fill=step(d,k)*(.18+.25*d)*step(d,.97);
       gl_FragColor=vec4(c*(edge*.9+fill+.08*step(d,.97)),1.);`));
     this.slashes = this.pool(6, () => this.flat(new THREE.RingGeometry(0.42, 1, 40, 1, 0, Math.PI * 2), `

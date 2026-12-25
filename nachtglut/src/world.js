@@ -48,6 +48,31 @@ export function glowTexture() {
 let glow;
 export const glowMap = () => (glow ??= glowTexture());
 
+// Jede Sohle hat ihre eigene Farbstimmung.
+export const THEMES = [
+  { name: 'Die alten Stollen', floor: 0xffffff, wall: 0xd8dcd8, sky: 0x7fb4bc },
+  { name: 'Wo die Wurzeln wachsen', floor: 0xdcf0b8, wall: 0xb8d49a, sky: 0x86c486 },
+  { name: 'Kupfergrund', floor: 0xffd2ac, wall: 0xeeb487, sky: 0xc89a78 },
+  { name: 'Das Pilzgewölbe', floor: 0xd8c8ff, wall: 0xb8a6ee, sky: 0x9c88dc },
+  { name: 'Der stille Schacht', floor: 0xb4d4f4, wall: 0x9cbce0, sky: 0x6c9cd4 },
+];
+const BOSS_THEME = { name: 'Etwas läutet in der Tiefe', floor: 0xc4ece6, wall: 0xa8d0cc, sky: 0x6cc0bc };
+export const themeOf = (depth, boss) => (boss ? BOSS_THEME : THEMES[(depth * 7) % 5]);
+
+// Dauerhaft geteilte Formen (werden beim Sohlenwechsel nicht freigegeben)
+let shared;
+function shapes() {
+  if (shared) return shared;
+  const bell = [[0, 1.78], [0.1, 1.76], [0.13, 1.66], [0.07, 1.58], [0.1, 1.5], [0.3, 1.46], [0.42, 1.34], [0.46, 1.2], [0.53, 1.18], [0.53, 1.1], [0.48, 1.08], [0.52, 0.72], [0.6, 0.48], [0.69, 0.46], [0.7, 0.36], [0.68, 0.34], [0.84, 0.12], [0.88, 0], [0.76, 0.02], [0.5, 0.4], [0.38, 0.9]].map(([x, y]) => new THREE.Vector2(x, y));
+  return (shared = {
+    bell: new THREE.LatheGeometry(bell, 22),
+    ventHole: new THREE.CircleGeometry(0.62, 20).rotateX(-Math.PI / 2),
+    ventRim: new THREE.TorusGeometry(0.68, 0.13, 5, 14).rotateX(-Math.PI / 2),
+    ventHoleMat: new THREE.MeshBasicMaterial({ color: 0x1a0720 }),
+    ventRimMat: new THREE.MeshLambertMaterial({ map: tex.wall, color: 0xb08cc0 }),
+  });
+}
+
 export function buildWorld(level) {
   const group = new THREE.Group();
   const { w, h } = level;
@@ -95,7 +120,8 @@ export function buildWorld(level) {
       }
     }
   }
-  const M = materials();
+  const M = materials(), T = themeOf(level.depth, level.boss);
+  M.floor.color.set(T.floor); M.wall.color.set(T.wall);
   const wm = wall.mesh(M.wall);
   wm.castShadow = true;
   group.add(floor.mesh(M.floor), wm, top.mesh(M.top));
@@ -114,6 +140,33 @@ export function buildWorld(level) {
   }
   if (byType.shroom || small.length) byType.shroom = [...(byType.shroom || []), ...small.map((s) => ({ ...s, type: 'shroom', small: true }))];
   const glows = [];
+  const G = shapes();
+  for (const p of byType.bell || []) {
+    p.node = new THREE.Mesh(G.bell, new THREE.MeshPhongMaterial({ map: tex.wall, color: 0xa87c48, emissive: 0x04201c, specular: 0x5a4020, shininess: 26, side: THREE.DoubleSide }));
+    p.node.position.set(p.x, 0.1, p.y); p.node.scale.setScalar(1.15); p.node.rotation.set(0.12, p.rot, 0.1); p.node.castShadow = true; p.node.keep = true;
+    group.add(p.node);
+    glows.push([p.x, p.y, 4.6, 0x35e0c8, 0.5]);
+    emitters.push(p.light = { x: p.x, y: p.y, h: 3.2, color: 0x45f0d8, power: 9, dist: 9 });
+  }
+  for (const p of byType.shrine || []) {
+    p.node = new THREE.Mesh(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial({ color: 0xd9a0ff }));
+    p.node.position.set(p.x, 2.05, p.y);
+    group.add(p.node);
+    glows.push([p.x, p.y, 4.2, 0x8a40e0, 0.55]);
+    emitters.push(p.light = { x: p.x, y: p.y, h: 2.1, color: 0xb070ff, power: 18, dist: 9 });
+  }
+  if (level.vents?.length) {
+    const m = new THREE.Matrix4();
+    for (const [geo, mat, y] of [[G.ventHole, G.ventHoleMat, 0.05], [G.ventRim, G.ventRimMat, 0.07]]) {
+      const im = new THREE.InstancedMesh(geo, mat, level.vents.length);
+      level.vents.forEach((v, i) => im.setMatrixAt(i, m.makeTranslation(v.x, y, v.y)));
+      im.computeBoundingSphere(); group.add(im);
+    }
+    for (const v of level.vents) glows.push([v.x, v.y, 2.2, 0xa040c0, 0.4]);
+  }
+  delete byType.bell;
+  // Runenstein: ein Säulenstumpf mit schwebendem Kristall
+  if (byType.shrine) { byType.pillar = [...(byType.pillar || []), ...byType.shrine.map((p) => ({ ...p, s: 0.42 }))]; delete byType.shrine; }
   for (const [type, list] of Object.entries(byType)) {
     const src = props[type];
     const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
@@ -171,7 +224,7 @@ export function buildWorld(level) {
     },
     dispose() {
       group.removeFromParent();
-      group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) { o.geometry.dispose(); if (!Object.values(M).includes(o.material)) o.material.dispose(); } });
+      group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) { if (!o.keep) o.geometry.dispose(); if (!Object.values(M).includes(o.material)) o.material.dispose(); } });
     },
   };
 }

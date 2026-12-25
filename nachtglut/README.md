@@ -2,7 +2,8 @@
 
 Ein düsteres Hack-and-Slay fürs Handy: Eine Köhlerin trägt die letzte Glut des Tals in ein ertrunkenes Bergwerk hinab. Unten läutet jemand eine zersprungene Glocke. Eigene Welt, eigene Figuren, eigene Musik.
 
-- **Endlose Tiefe:** Jede Sohle entsteht zufällig neu und wird schwerer. Auf jeder dritten wartet der Glöckner der Tiefe.
+- **Endlose Tiefe:** Jede Sohle entsteht zufällig neu und wird schwerer. Auf jeder dritten wartet der Glöckner der Tiefe. Jeder Tod beim Boss schwächt ihn um 12 % (höchstens 60 %), und ein Lichtschacht führt zurück nach oben.
+- **Sohlen:** Ein Wächter versiegelt den Schacht. Dazu Glocken (drei Wellen, reiche Beute), Runensteine (Segen auf Zeit), Hinterhalte an Truhen und Sporenschlote, die auch Gegner treffen.
 - **Kampf:** Dreierkette mit Zielhilfe, Glutlanze, Wirbel (ab Stufe 2), Erdbrand (ab Stufe 4), Rolle und Tränke.
 - **Aufstieg:** Pro Stufe eine von drei Gaben wählen, ohne Höchststufe.
 - **Beute:** vier Seltenheiten, sechs Plätze, schmieden bis +9, einschmelzen.
@@ -17,7 +18,7 @@ Ein düsteres Hack-and-Slay fürs Handy: Eine Köhlerin trägt die letzte Glut d
 | Fähigkeitstasten | 1, 2, 3 | Lanze, Wirbel, Erdbrand |
 | Stiefel | Umschalt | Rolle (kurz unverwundbar) |
 | Flasche | Q | Trank |
-| Taste in der Bildmitte | E | rasten, hinabsteigen |
+| Taste in der Bildmitte | E | rasten, Glocke, Runenstein, hinabsteigen |
 | Beutel | I / Tab | Tasche |
 
 ## Technik
@@ -30,6 +31,7 @@ Ein düsteres Hack-and-Slay fürs Handy: Eine Köhlerin trägt die letzte Glut d
 | `src/dungeon.js`, `items.js`, `monsters.js`, `rng.js` | reine Logik, getestet in `test/nachtglut.test.js` |
 | `src/shaft.js` | der Schacht für den Fall zwischen zwei Sohlen (Szenen: `play()` in `game.js`) |
 | `src/world.js`, `stylize.js`, `fx.js`, `actor.js` | Darstellung mit three.js |
+| `src/intro.js` | bebildertes Intro |
 | `src/hud.js`, `input.js`, `audio.js` | Anzeige, Eingabe, Ton |
 | `tools/` | macht aus den Rohdateien (`assets-src/`, nicht im Repo) die Dateien in `public/nachtglut/` |
 

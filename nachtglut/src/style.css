@@ -40,6 +40,9 @@ button:focus-visible { outline: 2px solid var(--ember2); outline-offset: 3px; }
 #corner { position: absolute; right: calc(var(--sr) + 10px); top: calc(var(--st) + 10px); display: grid; justify-items: end; gap: 5px; }
 #map { width: 104px; height: 104px; border-radius: 50%; background: rgba(4, 12, 14, .62); border: 2px solid #46605f; }
 #depth { font: 600 15px/1 Grenze; color: var(--dim); text-shadow: 0 1px 3px #000; width: 104px; text-align: center; }
+#goal, #buff { font: 600 15px/1 Grenze; color: var(--ember2); text-shadow: 0 1px 3px #000, 0 0 2px #000; white-space: nowrap; }
+@media (orientation: landscape) { #goal, #buff { position: absolute; right: 116px; top: 6px; } #buff { top: 27px; } }
+#goal:empty, #buff:empty { display: none; }
 #corner .row { display: flex; gap: 8px; width: 104px; justify-content: space-between; }
 #corner button { position: relative; width: 48px; height: 44px; background: rgba(8, 20, 23, .8); border: 1px solid #46605f; }
 #corner svg { width: 24px; fill: none; stroke: var(--ink); stroke-width: 1.8; vertical-align: middle; }
@@ -69,6 +72,7 @@ button:focus-visible { outline: 2px solid var(--ember2); outline-offset: 3px; }
 @keyframes toast { 0% { opacity: 0; transform: translateX(-22px); } 7%, 80% { opacity: 1; transform: none; } to { opacity: 0; } }
 .icon { flex: none; width: 34px; height: 34px; background: var(--items) calc(mod(var(--i), 4) * 33.333%) calc(round(down, var(--i) / 4, 1) * 33.333%) / 400% 400%; }
 #banner { position: absolute; left: 0; right: 0; top: 19%; text-align: center; opacity: 0; text-shadow: 0 2px 14px #000, 0 0 4px #000; }
+@media (orientation: portrait) { #banner { top: 27%; padding: 0 12px; } }
 #banner b { display: block; font: 600 clamp(38px, 7vw, 66px)/1 'Grenze Gotisch'; color: var(--ember2); }
 #banner span { font-size: 20px; }
 #banner.on { animation: banner 3.4s forwards; }
@@ -117,6 +121,7 @@ h1 { font: 600 clamp(66px, 13vw, 128px)/.9 'Grenze Gotisch'; margin: 0 0 8px; co
 #panel h2 { font: 600 38px/1 'Grenze Gotisch'; margin: 0; color: var(--ember2); }
 #panel .head { display: flex; align-items: center; gap: 14px; margin: 0 auto 12px; max-width: 1000px; }
 #panel .head .btn { margin-left: auto; }
+.weak { max-width: 420px; margin: 8px auto 0; color: #8ff0e0; }
 .copper { color: #e6a271; font-weight: 600; }
 .center { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; }
 .boons { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 14px; }

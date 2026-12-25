@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { generate, flood, isFloor, isBossDepth, worldToCell, cellToWorld, collide, lineOfSight, PROP_R } from '../nachtglut/src/dungeon.js';
+import { generate, flood, isFloor, isBossDepth, worldToCell, cellToWorld, collide, lineOfSight, PROP_R, MAX_SPAWNS } from '../nachtglut/src/dungeon.js';
 import { rollItem, starterAxe, heroStats, itemStat, mitigate, rollBoons, salvageValue, upgradeCost, xpForLevel, BOONS, MAX_PLUS } from '../nachtglut/src/items.js';
-import { MONSTERS, hpScale, dmgScale } from '../nachtglut/src/monsters.js';
+import { MONSTERS, hpScale, dmgScale, bossEase, bossAdvice } from '../nachtglut/src/monsters.js';
 import { makeRng } from '../nachtglut/src/rng.js';
 
 const levels = [];
@@ -33,6 +33,28 @@ describe('Nachtglut: Sohlen', () => {
       for (const p of l.props) expect(Math.hypot(p.x - sx, p.y - sy)).toBeGreaterThan(PROP_R[p.type] + 0.42);
       for (const s of l.spawns) expect(MONSTERS[s.type]).toBeDefined();
     }
+  });
+  it('baut große Sohlen mit Wächter am Schacht, Glocke, Runenstein, Truhe und Glutschale', () => {
+    const mines = levels.filter((l) => !l.boss);
+    for (const l of mines) {
+      expect(l.rooms.length).toBeGreaterThanOrEqual(8);
+      expect(l.spawns.length).toBeLessThanOrEqual(MAX_SPAWNS);
+      const guards = l.spawns.filter((s) => s.guard);
+      expect(guards.length).toBe(1);
+      expect(Math.hypot(guards[0].x - cellToWorld(l.exit.x), guards[0].y - cellToWorld(l.exit.y))).toBeLessThan(5);
+      for (const v of l.vents) expect(isFloor(l, worldToCell(v.x), worldToCell(v.y))).toBe(true);
+      for (const t of ['brazier', 'chest']) expect(l.props.some((p) => p.type === t)).toBe(true);
+    }
+    for (const t of ['bell', 'shrine']) expect(mines.filter((l) => l.props.some((p) => p.type === t)).length / mines.length).toBeGreaterThan(0.8);
+  });
+  it('legt vor jedem Boss eine Vorratskiste bereit', () => {
+    for (const l of levels) expect(l.props.filter((p) => p.prep).length).toBe(l.boss ? 1 : 0);
+  });
+  it('schwächt den Boss mit jedem Versuch, aber nie unter 40 %', () => {
+    expect(bossEase(undefined)).toBe(1); expect(bossEase(0)).toBe(1);
+    for (let i = 1; i < 6; i++) expect(bossEase(i)).toBeLessThan(bossEase(i - 1));
+    expect(bossEase(50)).toBe(0.4);
+    expect(bossAdvice(6)).toBeGreaterThan(bossAdvice(3));
   });
   it('drückt Figuren aus Wänden und Gegenständen heraus', () => {
     const l = levels[5], p = { x: cellToWorld(l.start.x), y: cellToWorld(l.start.y) };

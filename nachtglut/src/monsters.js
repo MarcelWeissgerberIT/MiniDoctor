@@ -9,3 +9,7 @@ export const MONSTERS = {
 export const ELITE_NAMES = ['Grimmholz', 'Moderzahn', 'Kaltschlag', 'Düsterwurz', 'Schieferhohn', 'Nebelfraß', 'Rostlunge', 'Tiefenspott'];
 export const hpScale = (d) => 1 + (d - 1) * 0.46 + Math.pow(Math.max(0, d - 6), 1.6) * 0.09;
 export const dmgScale = (d) => 1 + (d - 1) * 0.25;
+// Jeder Tod beim Boss schwächt ihn für den nächsten Versuch: je 12 % weniger Leben, höchstens 60 %.
+export const bossEase = (tries) => Math.max(0.4, 1 - 0.12 * (tries || 0));
+// Empfohlene Stufe für den Boss einer Sohle.
+export const bossAdvice = (depth) => Math.round(2 + depth);
