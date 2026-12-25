@@ -29,6 +29,22 @@ const COMBO = [
   { clip: 'slam', win: [0.42, 0.585, 0.72], dur: 0.62, hit: 0.5, mul: 1.7, arc: 2.0, dir: 1, heavy: true },
 ];
 
+// Der Symbolbogen hat dunkle Kacheln; für die Flasche am Boden wird nur ihre Form ausgeschnitten.
+let flaskTex;
+function flaskTexture() {
+  if (flaskTex) return flaskTex;
+  const img = tex.items.image, w = img.width / 4, c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.scale(0.5, 0.5); // Maße unten auf eine 512er-Kachel bezogen
+  g.beginPath(); g.arc(236, 310, 137, 0, TAU);
+  [[238, 200], [234, 150], [254, 118], [248, 86], [276, 66], [284, 38], [330, 40], [376, 64], [366, 102], [375, 126], [350, 158], [360, 200], [330, 240]].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.closePath(); g.clip();
+  g.drawImage(img, 3 * w, 3 * w, w, w, 0, 0, 512, 512);
+  flaskTex = new THREE.CanvasTexture(c); flaskTex.colorSpace = THREE.SRGBColorSpace;
+  return flaskTex;
+}
+
 export class Game {
   constructor({ renderer, hud, input, audio }) {
     Object.assign(this, { renderer, hud, input, audio });
@@ -941,7 +957,8 @@ export class Game {
   }
   addLoot(x, y, o, icon, color) {
     const g = new THREE.Group();
-    const t = tex.items.clone(); t.repeat.set(0.25, 0.25); t.offset.set((icon % 4) * 0.25, 0.75 - Math.floor(icon / 4) * 0.25); t.needsUpdate = true;
+    const t = o.flask ? flaskTexture() : tex.items.clone();
+    if (!o.flask) { t.repeat.set(0.25, 0.25); t.offset.set((icon % 4) * 0.25, 0.75 - Math.floor(icon / 4) * 0.25); t.needsUpdate = true; }
     if (o.item) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: false })); s.scale.setScalar(0.8); s.position.y = 0.75;
       const back = new THREE.Sprite(new THREE.SpriteMaterial({ color, fog: false })); back.scale.setScalar(0.9); back.position.set(0, 0.74, -0.02);
@@ -950,7 +967,9 @@ export class Game {
       beam.scale.set(1 + o.item.rarity * 0.5, 0.7 + o.item.rarity * 0.35, 1 + o.item.rarity * 0.5);
       g.add(back, s, beam);
     } else {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: o.flask ? t : glowMap(), color: o.flask ? 0xffffff : color, blending: o.flask ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false })); s.scale.setScalar(o.flask ? 0.6 : 0.75); s.position.y = 0.4; g.add(s);
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: o.flask ? t : glowMap(), color: o.flask ? 0xffffff : color, blending: o.flask ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false })); s.scale.setScalar(0.75); s.position.y = 0.4;
+      if (o.flask) { const shine = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color: 0xb05818, blending: THREE.AdditiveBlending, depthWrite: false })); shine.scale.setScalar(1.3); shine.position.y = 0.4; shine.renderOrder = 3; s.renderOrder = 4; g.add(shine); }
+      g.add(s);
     }
     const a = rnd(0, TAU), r = rnd(0.6, 1.7);
     const p = { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r };
@@ -976,7 +995,7 @@ export class Game {
       l.group.position.set(l.x0 + (l.x - l.x0) * k, Math.sin(k * Math.PI) * 1.3 + (k >= 1 ? Math.sin(l.t * 3) * 0.06 : 0), l.y0 + (l.y - l.y0) * k);
       if (l.t < 0.5 || h.dead || Math.hypot(h.x - l.x, h.y - l.y) > 1.5) { l.full = l.full && Math.hypot(h.x - l.x, h.y - l.y) < 2.5; continue; }
       if (l.copper) { h.copper += l.copper; this.audio.play('coins'); this.hud.toast(`+${l.copper} Kupfer`, '#e6a271'); }
-      else if (l.flask) { if (h.potions >= this.st.potions) continue; h.potions++; this.audio.play('potion', { vol: 0.5, rate: 1.3 }); this.hud.toast('Trank', '#ffb060', 15); }
+      else if (l.flask) { if (h.potions >= this.st.potions) { if (!l.full) { l.full = true; this.hud.toast('Tränke voll', '#ff8566', 15); } continue; } h.potions++; this.audio.play('potion', { vol: 0.5, rate: 1.3 }); this.hud.toast('Trank', '#ffb060', 15); }
       else {
         if (h.bag.length >= BAG) { if (!l.full) { l.full = true; this.hud.toast('Tasche voll', '#ff8566'); } continue; }
         const it = l.item;
