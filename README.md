@@ -78,6 +78,16 @@ Fester Horizont (kein Rollen), sichtbarer Cockpitrahmen, ruhige Kamera, begrenzt
 
 Die Displays im Armaturenbrett zeigen Live-Werte: EKG und Puls des Patienten, Zustand, echte Flussgeschwindigkeit, Wandabstand, Zieldistanz, Gefäßquerschnitt mit Schiffsposition, Zeitdehnung, Autopilot-Status. Die Rundlampen zeigen Autopilot, Anker, Werkzeug aktiv, Ton und Warnung.
 
+## Knetrabatz
+
+Unter `/knetrabatz/` liegt ein zweites, eigenständiges Spiel: ein Arena-Brawler aus Knete auf der Tischplatte.
+30 Helden, 20 Karten auf fünf Tischen, sechs Modi, acht Helden pro Runde (du und sieben KI-Figuren).
+
+- **PC:** WASD laufen, Maus zielen und angreifen, E oder Rechtsklick Knaller, Leertaste kugeln, Esc Pause
+- **Handy:** links laufen, rechts ziehen und loslassen, dazu die Knöpfe für Kugeln und Knaller
+- **Code:** `public/knetrabatz/js` (`sim.js` rechnet ohne Browser, `ai.js` steuert die Gegner, `render.js` zeichnet). Vite kopiert den Ordner unverändert.
+- **Assets:** Figuren, Tischplatten und Musik stammen aus Higgsfield
+
 ## Assets
 
 Alle Bilder, Texturen und Videos wurden mit **OpenArt** generiert (Projekt „MiniDoctor"): Cockpit (per Chroma-Key freigestellt; Griffe als eigene Ebenen über eine zweite, griffelose Generation), Körperkarte, Texturen (Endothel, Plaque, Fibrin, Erythrozyt), Missionsbilder, Key-Art, Ausgangsbilder, Werkzeug-Icons, Herzinnenwand-Textur, Schlaganfall-Briefing, Porträt und Sprech-Animation der Funk-Ärztin, Drop-Video (Wan 3.0) und Übergangsvideo Pille → Cockpit (Kling 3 Omni, Start-/Endframe). `tools/process-assets.mjs` erzeugt aus den Rohdaten (`assets-src/`, nicht im Repo) die Web-Versionen in `public/assets/`. Die 3D-Werkzeuge sind prozedural modelliert und animiert; Sounds werden per WebAudio synthetisiert.

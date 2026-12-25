@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Knetrabatz</title>
+<meta name="claude:search" content="Knetrabatz ist ein schnelles Arena-Spiel für den Browser: Acht Knetfiguren raufen sich auf Tischplatten, von schräg oben gesehen. Man wählt eine von 30 Figuren, einen von sechs Modi und eine von 20 Karten und spielt mit und gegen Computergegner. Stop-Motion-Look aus Knete, Maus und Tastatur oder Touch. Auch: Top-down-Brawler, Teamkampf, Arena-Shooter.">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;800;900&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="ov"></canvas>
+<div id="hud" hidden>
+  <div id="top"><div id="b0" class="score"><span id="s0">0</span></div><div id="time">3:00</div><div id="b1" class="score"><span id="s1">0</span></div><p id="goal"></p></div>
+  <button id="pbtn" data-act="pause" aria-label="Pause"><i></i><i></i></button><div id="feed"></div>
+  <div id="me"><img id="hp-img" alt=""><div><b id="hp">100</b><i id="hpbar"></i></div></div>
+  <div id="acts"><button id="roll" data-act="roll">Kugeln<small>Leertaste</small></button><button id="sp" data-act="sp"><span id="sp-name">Knaller</span><small>E oder Rechtsklick</small></button></div>
+  <div id="stL" class="stick"><i></i></div><div id="stR" class="stick"><i></i></div>
+  <div id="big" aria-live="polite"></div><div id="dead" hidden><b></b><button id="again2" class="go" data-act="play">Neue Runde</button></div>
+</div>
+<main id="home" class="screen">
+  <section><h1><img src="assets/logo.webp" alt="Knetrabatz" width="1100" height="250"></h1><p class="lead">Acht Knetfiguren, ein Tisch, kein Benehmen.</p>
+  <div class="pick"><button id="c-hero" data-act="heroes"></button><button id="c-mode" data-act="modes"></button><button id="c-map" data-act="maps"></button></div>
+  <div class="skill"><small>Gegner</small><div id="c-skill" class="seg"></div></div>
+  <button class="go play" data-act="play">Rabatz machen</button>
+  <nav><button data-act="help">So geht’s</button><button id="mute" class="mute" data-act="mute">Ton aus</button><button data-act="full">Vollbild</button></nav></section>
+</main>
+<section id="heroes" class="screen list" hidden><header><button data-act="home">Zurück</button><h2>30 Figuren</h2></header><div class="split"><div id="hinfo"></div><div id="hgrid"></div></div></section>
+<section id="modes" class="screen list" hidden><header><button data-act="home">Zurück</button><h2>Modus</h2></header><div id="mgrid"></div></section>
+<section id="maps" class="screen list" hidden><header><button data-act="home">Zurück</button><h2>20 Karten</h2></header><div id="kgrid"></div></section>
+<section id="help" class="screen list" hidden><header><button data-act="home">Zurück</button><h2>So geht’s</h2></header><div class="help">
+  <div><h3>Am Rechner</h3><dl><dt>W A S D</dt><dd>laufen</dd><dt>Maus</dt><dd>zielen, linke Taste gedrückt halten zum Angreifen</dd><dt>E oder Rechtsklick</dt><dd>Knaller, sobald er voll ist</dd><dt>Leertaste</dt><dd>zur Kugel werden und wegrollen</dd><dt>Esc, M</dt><dd>Pause, Ton</dd></dl></div>
+  <div><h3>Am Handy</h3><dl><dt>Links ziehen</dt><dd>laufen</dd><dt>Rechts ziehen</dt><dd>zielen, loslassen greift an</dd><dt>Rechts tippen</dt><dd>greift den nächsten Gegner an</dd><dt>Knaller</dt><dd>antippen, dann rechts zielen</dd></dl></div>
+  <div><h3>Gut zu wissen</h3><ul><li>Treffer schlagen <b>Klumpen</b> aus den Figuren. Wer sie aufsammelt, wächst wieder zusammen und lädt den Knaller.</li><li>Im <b>Gestrüpp</b> sieht dich nur, wer direkt vor dir steht. Angreifen verrät dich kurz.</li><li><b>Kisten</b> gehen kaputt, <b>Pfützen</b> bremsen, rote <b>Knöpfe</b> schleudern dich über Wände.</li><li>Beim Kugeln trifft dich alles nur halb so hart.</li></ul></div></div></section>
+<section id="loading" class="screen mid" hidden><img alt=""><h2></h2><p></p><div id="vs"></div><button class="back" data-act="home" hidden>Zurück</button></section>
+<section id="pause" class="screen mid" hidden><h2>Pause</h2><button class="go" data-act="resume">Weiter</button><button data-act="play">Neu starten</button><button class="mute" data-act="mute">Ton aus</button><button data-act="home">Zum Menü</button></section>
+<section id="res" class="screen" hidden><div class="card"><h2></h2><p class="sum"></p><div class="cols"><div id="star"></div><table><thead><tr><th colspan="2">Figur</th><th></th><th>Platt</th><th>Tode</th><th>Schaden</th><th>Geheilt</th></tr></thead><tbody id="rows"></tbody></table></div><p class="btns"><button class="go" data-act="play">Noch eine Runde</button><button data-act="home">Zum Menü</button></p></div></section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
