@@ -9,6 +9,7 @@ import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Game } from './game.js';
+import { INTRO, preloadIntro, introScene } from './intro.js';
 
 const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return localStorage.getItem('nachtglut.' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('nachtglut.' + k, v); } catch { /* egal */ } } };
@@ -118,9 +119,10 @@ function meta(a) {
   game.setPaused(true);
   hud.closable = true;
   if (a === 'bag') { game.hero.fresh = 0; hud.bag(game.hero, game.bagApi(close)); return; }
-  const draw = () => hud.pause({ depth: game.depth, best: game.hero.best, muted: audio.muted, quality: auto ? `automatisch (${LEVELS[q].name})` : LEVELS[q].name, on: (k) => {
+  const draw = () => hud.pause({ depth: game.depth, best: game.hero.best, muted: audio.muted, sound: audio.status(), quality: auto ? `automatisch (${LEVELS[q].name})` : LEVELS[q].name, on: (k) => {
     if (k === 'resume') close();
     if (k === 'mute') { audio.setMuted(!audio.muted); store.set('muted', audio.muted ? '1' : '0'); draw(); }
+    if (k === 'tone') { audio.test(); setTimeout(() => { if (document.querySelector('#panel [data-k="tone"]')) draw(); }, 900); }
     if (k === 'quality') { if (auto) { auto = false; q = 0; } else if (q === 3) { auto = true; q = touch ? 2 : 3; } else q++; if (auto) { try { localStorage.removeItem('nachtglut.quality'); } catch { /* egal */ } } else store.set('quality', String(q)); applyQuality(); draw(); }
     if (k === 'full') fullscreen(true);
     if (k === 'quit') { game.save(); hud.closable = false; hud.hide(); fadeTo(toTitle); }
@@ -143,10 +145,17 @@ function toTitle() {
   if (s) $('continue').textContent = `Weiter: Sohle ${s.depth}, Stufe ${s.level}`;
   $('start').textContent = s ? 'Neu beginnen' : 'Hinabsteigen';
 }
-const INTRO = [[0, 'In jener Nacht schlug tief unter der alten Gießerei eine Glocke.'], [0.27, 'Und im ganzen Tal erloschen die Feuer.'], [0.48, 'Nur eine Glut blieb übrig.'], [0.66, 'Nun trägt sie eine Köhlerin hinab in die Dunkelheit.']];
 async function intro() {
   const box = $('intro'), p = box.querySelector('p');
+  const say = (line) => {
+    if (p.textContent === line) return;
+    p.innerHTML = line.replace(/Glocke|Feuer|Glut|Köhlerin/, '<em>$&</em>');
+    p.classList.remove('in'); void p.offsetWidth; p.classList.add('in');
+  };
+  p.textContent = '';
   box.hidden = false;
+  say(INTRO[0][1]);
+  const scene = introScene(box, audio);
   let skip = false;
   const stop = new Promise((r) => { $('skip').onclick = () => { skip = true; r(); }; });
   const t0 = performance.now();
@@ -154,11 +163,12 @@ async function intro() {
   while (!skip) {
     const t = (performance.now() - t0) / 1000 / len;
     if (t > 1.03) break;
-    const line = INTRO.filter((l) => l[0] <= t).pop()[1];
-    if (p.textContent !== line) p.textContent = line;
-    await Promise.race([wait(100), stop]);
+    scene.set(t, len);
+    say(INTRO.filter((l) => l[0] <= t).pop()[1]);
+    await Promise.race([wait(50), stop]);
   }
   audio.stopVoice();
+  scene.stop();
   box.hidden = true;
 }
 let busy = false;
@@ -209,6 +219,7 @@ async function boot() {
     applyQuality();
   });
   $('loadbar').hidden = true; $('menu').hidden = false;
+  if (!Game.peek()) preloadIntro();
   $('continue').onclick = () => begin(true);
   $('start').onclick = () => begin(false);
   // Browser geben Ton erst nach einer Berührung frei

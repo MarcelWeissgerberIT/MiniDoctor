@@ -14,22 +14,29 @@ export class Audio {
 
   // iPhone: ohne das hier schweigt Web-Ton, solange der Lautlos-Schalter an ist.
   ignoreSilentSwitch() {
-    if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; return; } catch { /* älteres iOS: Umweg unten */ } }
-    if (!/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) || !navigator.maxTouchPoints) return;
-    this.tag ??= Object.assign(document.createElement('audio'), { src: url('audio/silence.mp3'), loop: true, playsInline: true });
-    if (this.tag.paused) this.tag.play().catch(() => {});
+    if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; } catch { /* älteres iOS: Umweg unten */ } }
+    if (!(navigator.audioSession || navigator.maxTouchPoints)) return;
+    if (!this.tag) {
+      const t = this.tag = document.createElement('audio');
+      t.src = url('audio/silence.mp3'); t.loop = true; t.preload = 'auto'; t.playsInline = true;
+      t.setAttribute('playsinline', ''); t.setAttribute('x-webkit-airplay', 'deny');
+      t.style.display = 'none';
+      document.body.append(t);
+    }
+    if (this.tag.paused && !document.hidden) this.tag.play().catch(() => {});
   }
 
   // Muss aus einer Berührung heraus laufen; darf beliebig oft aufgerufen werden.
   unlock() {
+    this.ignoreSilentSwitch();
     if (this.ctx) {
-      if (this.ctx.state !== 'running') { this.ignoreSilentSwitch(); this.ctx.resume().catch(() => {}); }
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
       return;
     }
-    this.ignoreSilentSwitch();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
+    c.resume().catch(() => {});
     this.master = c.createGain();
     this.master.gain.value = this.muted ? 0 : 1;
     const comp = c.createDynamicsCompressor();
@@ -114,6 +121,31 @@ export class Audio {
     return b.duration;
   }
   stopVoice() { this.vtoken = null; const s = this.vsrc; if (s) { this.vsrc = null; s.stop(); this.duck.gain.setTargetAtTime(1, this.ctx.currentTime, 0.3); } }
+
+  // Testton im Pausenmenü: einmal über Web-Audio, einmal über ein gewöhnliches Audio-Element.
+  test() {
+    this.unlock();
+    const c = this.ctx;
+    if (c) {
+      try {
+        const o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+        o.frequency.value = 660;
+        g.gain.setValueAtTime(1e-4, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.03); g.gain.exponentialRampToValueAtTime(1e-4, t + 0.6);
+        o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.65);
+      } catch { /* dann eben nur die Glocke */ }
+    }
+    try {
+      const a = this.testTag ??= new window.Audio(url('audio/bell.mp3'));
+      a.currentTime = 0;
+      a.play().then(() => { this.tagOk = true; }, () => { this.tagOk = false; });
+    } catch { this.tagOk = false; }
+  }
+  status() {
+    const c = this.ctx;
+    if (!c) return window.AudioContext || window.webkitAudioContext ? 'noch nicht gestartet' : 'auf diesem Gerät nicht verfügbar';
+    const n = SFX.filter((k) => this.buffers[k]).length;
+    return `${c.state === 'running' ? 'läuft' : `gesperrt (${c.state})`}, ${n} von ${SFX.length} Klängen geladen${this.tagOk === false ? ', Glockenton blockiert' : this.tagOk ? ', Glockenton gestartet' : ''}`;
+  }
 
   setMuted(m) { this.muted = m; if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.05); }
   suspend() { this.tag?.pause(); this.ctx?.suspend().catch(() => {}); }

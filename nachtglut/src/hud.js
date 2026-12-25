@@ -76,6 +76,24 @@ export class Hud {
     }
   }
 
+  // Kleine Lebensbalken über der Heldin und allen wachen Gegnern
+  bars(h, maxHp, enemies, project) {
+    const list = this.hb ??= [], box = $('hpbars');
+    let i = 0;
+    const put = (o, y, k, cls) => {
+      const p = project(o.x, y, o.y);
+      const b = list[i] ??= (() => { const d = document.createElement('div'); d.innerHTML = '<i></i>'; box.append(d); return d; })();
+      i++;
+      if (b.className !== cls) b.className = cls;
+      b.style.transform = `translate(${Math.round(p.x)}px,${Math.round(p.y)}px)`;
+      const f = Math.round(Math.max(0, Math.min(1, k)) * 50) / 50;
+      if (b.f !== f) { b.f = f; b.firstChild.style.transform = `scaleX(${f})`; }
+    };
+    if (!h.dead) put(h, 2.3, h.hp / maxHp, 'me');
+    for (const e of enemies) if (!e.dead && e.vis && e.type !== 'boss' && (e.awake || e.hp < e.maxHp)) put(e, e.h * (e.elite ? 1.32 : 1) + 0.35, e.hp / e.maxHp, e.elite ? 'foe elite' : 'foe');
+    for (; i < list.length; i++) if (list[i].className !== 'off') list[i].className = 'off';
+  }
+
   // Karte: erforschte Zellen einmal in einen Puffer malen, dann um die Heldin drehen
   mapReset(level) {
     this.level = level;
@@ -169,6 +187,8 @@ export class Hud {
     this.show(`<div class="center"><h2>Rast</h2><div>Sohle ${o.depth}, tiefste bisher: ${o.best}</div><div class="menu">
       <button class="btn" data-k="resume">Weiterspielen</button>
       <button class="btn quiet" data-k="mute">Ton: ${o.muted ? 'aus' : 'an'}</button>
+      <button class="btn quiet" data-k="tone">Testton abspielen</button>
+      <small class="snd">Tonstatus: ${o.sound}. Kein Ton? Stummschalter und Lautstärke am Gerät prüfen.</small>
       <button class="btn quiet" data-k="quality">Grafik: ${o.quality}</button>
       <button class="btn quiet" data-k="full">Vollbild</button>
       <button class="btn quiet" data-k="quit">Zum Titelbild</button></div></div>`, (p) => p.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => o.on(b.dataset.k); }));

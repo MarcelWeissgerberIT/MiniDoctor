@@ -1071,7 +1071,9 @@ export class Game {
     H.boon(h.dead || this.time - (h.levelAt || -9) < 3.3 ? 0 : h.pendingBoons, () => this.offerBoons());
     H.bagCount(h.fresh);
     const c = this.renderer.domElement, w = c.clientWidth, hh = c.clientHeight;
-    H.updateNumbers(dt, (x, y, z) => { this.v.set(x, y, z).project(this.camera); return { x: (this.v.x * 0.5 + 0.5) * w, y: (0.5 - this.v.y * 0.5) * hh }; });
+    const project = (x, y, z) => { this.v.set(x, y, z).project(this.camera); return { x: (this.v.x * 0.5 + 0.5) * w, y: (0.5 - this.v.y * 0.5) * hh }; };
+    H.updateNumbers(dt, project);
+    H.bars(h, this.st.maxHp, this.enemies, project);
     if ((this.mapT = (this.mapT || 0) - dt) <= 0) { this.mapT = 0.1; H.drawMap(h, this.enemies, this.exit); }
   }
   setPaused(p) { this.paused = p; if (p) this.input.reset(); }
