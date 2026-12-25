@@ -47,6 +47,9 @@ export class Hud {
   use(text) { this.set('use', text, (v) => { $('use').hidden = !v; $('use').textContent = v || ''; }); }
   boon(n, cb) { this.set('boon', n, (v) => { $('boonbtn').hidden = !v; $('boonbtn').textContent = v > 1 ? `Gabe wählen (${v})` : 'Gabe wählen'; }); $('boonbtn').onclick = cb; }
   banner(a, b = '') { const e = $('banner'); e.children[0].textContent = a; e.children[1].textContent = b; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
+  // Zwischenszene: Anzeige ausblenden, im Schacht Sohle und Tiefe zeigen
+  cine(on) { this.root.classList.toggle('cine', on); if (!on) $('fall').hidden = true; }
+  fall(a, b, m) { const e = $('fall'); e.hidden = false; this.set('fa', a, (v) => { e.children[0].textContent = v; }); this.set('fb', b, (v) => { e.children[1].textContent = v; }); this.set('fm', m, (v) => { e.children[2].textContent = `${v} m unter Tage`; }); }
   subtitle(t, sec) { $('subtitle').textContent = t; clearTimeout(this.st); this.st = setTimeout(() => { $('subtitle').textContent = ''; }, sec * 1000); }
   toast(text, color, icon) {
     const t = document.createElement('div');

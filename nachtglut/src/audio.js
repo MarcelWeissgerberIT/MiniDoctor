@@ -12,8 +12,21 @@ export class Audio {
     for (const n of [...SFX, 'music_title', 'vo_intro']) this.raw[n] = fetch(url(`audio/${n}.mp3`)).then((r) => r.arrayBuffer()).catch(() => null);
   }
 
+  // iPhone: ohne das hier schweigt Web-Ton, solange der Lautlos-Schalter an ist.
+  ignoreSilentSwitch() {
+    if (navigator.audioSession) { try { navigator.audioSession.type = 'playback'; return; } catch { /* älteres iOS: Umweg unten */ } }
+    if (!/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) || !navigator.maxTouchPoints) return;
+    this.tag ??= Object.assign(document.createElement('audio'), { src: url('audio/silence.mp3'), loop: true, playsInline: true });
+    if (this.tag.paused) this.tag.play().catch(() => {});
+  }
+
+  // Muss aus einer Berührung heraus laufen; darf beliebig oft aufgerufen werden.
   unlock() {
-    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume(); return; }
+    if (this.ctx) {
+      if (this.ctx.state !== 'running') { this.ignoreSilentSwitch(); this.ctx.resume().catch(() => {}); }
+      return;
+    }
+    this.ignoreSilentSwitch();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
@@ -45,7 +58,7 @@ export class Audio {
       const b = await this.ctx.decodeAudioData(raw.slice(0));
       if (!n.startsWith('music_')) this.buffers[n] = b;
       return b;
-    } catch { return null; }
+    } catch { delete this.raw[n]; return null; } // beim nächsten Mal neu holen
   }
 
   play(n, { vol = 1, rate = 1, vary = 0.08, pan = 0, gap = 0.04 } = {}) {
@@ -103,6 +116,6 @@ export class Audio {
   stopVoice() { this.vtoken = null; const s = this.vsrc; if (s) { this.vsrc = null; s.stop(); this.duck.gain.setTargetAtTime(1, this.ctx.currentTime, 0.3); } }
 
   setMuted(m) { this.muted = m; if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.05); }
-  suspend() { this.ctx?.suspend(); }
-  resume() { this.ctx?.resume(); }
+  suspend() { this.tag?.pause(); this.ctx?.suspend().catch(() => {}); }
+  resume() { this.tag?.play().catch(() => {}); this.ctx?.resume().catch(() => {}); }
 }

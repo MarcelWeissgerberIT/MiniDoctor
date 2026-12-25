@@ -145,7 +145,7 @@ export function buildWorld(level) {
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { c: { value: new THREE.Color(0xff9a4a) }, k: { value: 0 }, t: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: 'varying vec2 vUv; uniform vec3 c; uniform float k,t; void main(){ float s=.7+.3*sin(vUv.x*44.+t*1.7)*sin(vUv.x*19.-t); gl_FragColor=vec4(c, pow(1.-vUv.y,2.2)*.42*k*s); }',
+    fragmentShader: 'varying vec2 vUv; uniform vec3 c; uniform float k,t; void main(){ float s=.7+.3*sin(vUv.x*44.+t*1.7)*sin(vUv.x*19.-t); gl_FragColor=vec4(c, pow(clamp(1.-vUv.y,0.,1.),2.2)*.42*k*s); }',
   }));
   beam.position.y = 2.5;
   exit.add(pit, rim, beam);

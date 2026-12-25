@@ -28,13 +28,13 @@ export class Fx {
     scene.add(this.points);
 
     this.rings = this.pool(8, () => this.flat(new THREE.PlaneGeometry(2, 2), `
-      float d=length(vUv-.5)*2.; float w=smoothstep(1.,.93,d)*smoothstep(.62,.95,d); gl_FragColor=vec4(c*w*(1.-k)*1.6,1.);`));
+      float d=length(vUv-.5)*2.; float w=(1.-smoothstep(.93,1.,d))*smoothstep(.62,.95,d); gl_FragColor=vec4(c*w*(1.-k)*1.6,1.);`));
     this.warns = this.pool(8, () => this.flat(new THREE.PlaneGeometry(2, 2), `
-      float d=length(vUv-.5)*2.; float edge=smoothstep(1.,.97,d)*smoothstep(.9,.95,d); float fill=step(d,k)*(.18+.25*d)*step(d,.97);
+      float d=length(vUv-.5)*2.; float edge=(1.-smoothstep(.97,1.,d))*smoothstep(.9,.95,d); float fill=step(d,k)*(.18+.25*d)*step(d,.97);
       gl_FragColor=vec4(c*(edge*.9+fill+.08*step(d,.97)),1.);`));
     this.slashes = this.pool(6, () => this.flat(new THREE.RingGeometry(0.42, 1, 40, 1, 0, Math.PI * 2), `
       vec2 q=vUv-.5; float a=atan(q.y,q.x); float t=mod(a*dir+3.14159-start+6.28318,6.28318)/span; float r=length(q)*2.;
-      float headp=k*1.25; float tr=smoothstep(headp-.55,headp,t)*smoothstep(min(headp,1.),min(headp,1.)-.07,t); float rad=pow(smoothstep(.45,.96,r),1.8)*smoothstep(1.,.97,r);
+      float headp=k*1.25; float tr=smoothstep(headp-.55,headp,t)*(1.-smoothstep(min(headp,1.)-.07,min(headp,1.),t)); float rad=pow(smoothstep(.45,.96,r),1.8)*(1.-smoothstep(.97,1.,r));
       float f=tr*rad*(1.-smoothstep(.65,1.,k)); gl_FragColor=vec4(mix(c,vec3(1.,.85,.6),pow(rad,5.)*tr*.7)*f*1.15,1.);`, { start: { value: 0 }, span: { value: 2.4 }, dir: { value: 1 } }));
     this.fires = [];
     this.fireGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);

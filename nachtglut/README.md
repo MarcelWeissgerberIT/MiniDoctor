@@ -28,6 +28,7 @@ Ein düsteres Hack-and-Slay fürs Handy: Eine Köhlerin trägt die letzte Glut d
 |---|---|
 | `src/game.js` | Kampf, Gegner, Boss, Beute, Kamera, Licht |
 | `src/dungeon.js`, `items.js`, `monsters.js`, `rng.js` | reine Logik, getestet in `test/nachtglut.test.js` |
+| `src/shaft.js` | der Schacht für den Fall zwischen zwei Sohlen (Szenen: `play()` in `game.js`) |
 | `src/world.js`, `stylize.js`, `fx.js`, `actor.js` | Darstellung mit three.js |
 | `src/hud.js`, `input.js`, `audio.js` | Anzeige, Eingabe, Ton |
 | `tools/` | macht aus den Rohdateien (`assets-src/`, nicht im Repo) die Dateien in `public/nachtglut/` |

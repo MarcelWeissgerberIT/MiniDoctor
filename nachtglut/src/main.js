@@ -72,7 +72,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
   if (game.running) watchSpeed((now - last) / 1000);
   last = now;
-  if (!game.running || document.hidden) return;
+  if (!game.running || document.hidden || game.lost) return;
   game.update(dt);
   if (!game.running) return;
   if (LEVELS[q].bloom) composer.render(); else renderer.render(game.scene, game.camera);
@@ -80,13 +80,33 @@ function frame(now) {
 
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 async function fadeTo(fn) { $('fade').classList.add('on'); await wait(470); await fn(); await wait(60); $('fade').classList.remove('on'); }
+const quick = async (on) => { $('fade').classList.add('quick'); $('fade').classList.toggle('on', on); await wait(170); };
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let travelling = false;
-function travel(depth) {
+// how: 'jump' = Sprung in den Schacht, 'fall' = Spielbeginn, 'kindle' = nach dem Tod
+async function travel(depth, how = 'jump') {
   if (travelling) return;
   travelling = true;
-  game.setPaused(true);
-  fadeTo(() => game.enter(depth)).finally(() => { travelling = false; });
+  try {
+    if (calm) { game.setPaused(true); await fadeTo(() => game.enter(depth)); hud.banner(`Sohle ${depth}`, game.place); return; }
+    if (how === 'jump') { hud.cine(true); await game.play('jump', 1.25, 0.2); }
+    await quick(true);
+    game.enter(depth); // baut die neue Sohle, solange das Bild schwarz ist
+    hud.cine(true);
+    if (how === 'kindle') {
+      const done = game.play('kindle', 1.5); await quick(false); await done;
+    } else {
+      const fall = game.play('shaft', 2.9, 0.2); await quick(false); await fall;
+      await quick(true); $('fall').hidden = true;
+      const done = game.play('land', 1.3); await quick(false); await done;
+    }
+  } finally {
+    travelling = false;
+    if (game.cine) game.endCine();
+    $('fade').classList.remove('on', 'quick');
+  }
 }
+addEventListener('pointerdown', () => { if (game?.cine) game.skipFall(); });
 
 function meta(a) {
   if (a === 'mute') { audio.setMuted(!audio.muted); store.set('muted', audio.muted ? '1' : '0'); return; }
@@ -150,7 +170,8 @@ async function begin(cont) {
   if (s) game.restore(s); else game.resetHero();
   await fadeTo(async () => { $('title').hidden = true; });
   if (!s) await intro();
-  await fadeTo(() => { $('hud').hidden = false; game.enter(s ? s.depth : 1); });
+  $('hud').hidden = false;
+  await travel(s ? s.depth : 1, 'fall');
   busy = false;
 }
 
@@ -165,15 +186,33 @@ async function boot() {
   composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: touch ? 2 : 4 }));
   composer.addPass(new RenderPass(game.scene, game.camera));
   bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.45, 0.5, 0.8);
+  // Ungültige Pixel (NaN/unendlich) dürfen nicht in den Weichzeichner: Einer genügt, und das ganze Bild wird schwarz.
+  bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', `vec4 texel = texture2D( tDiffuse, vUv );
+    uvec4 bits = floatBitsToUint( texel ) & 0x7fffffffu;
+    if ( max( max( bits.r, bits.g ), max( bits.b, bits.a ) ) >= 0x7f800000u ) texel = vec4( 0.0, 0.0, 0.0, 1.0 );
+    texel.rgb = clamp( texel.rgb, 0.0, 24.0 );`);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   applyQuality();
+  // Nimmt das Gerät uns die Grafik weg: sichern, anhalten, bei Rückkehr weiterspielen
+  let giveUp;
+  $('reload').onclick = () => location.reload();
+  $('view').addEventListener('webglcontextlost', () => {
+    if (!game.running) return;
+    game.save(); game.lost = true;
+    giveUp = setTimeout(() => { $('lost').hidden = false; }, 2500);
+  });
+  $('view').addEventListener('webglcontextrestored', () => {
+    clearTimeout(giveUp); $('lost').hidden = true; game.lost = false;
+    if (auto && q > 0) q--;
+    applyQuality();
+  });
   $('loadbar').hidden = true; $('menu').hidden = false;
   $('continue').onclick = () => begin(true);
   $('start').onclick = () => begin(false);
   // Browser geben Ton erst nach einer Berührung frei
-  addEventListener('pointerdown', () => audio.unlock());
-  addEventListener('keydown', () => audio.unlock());
+  // (iPhone: erst das Loslassen zählt als Berührung)
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
   toTitle();
   requestAnimationFrame(frame);
   if (new URLSearchParams(location.search).has('debug')) window.__game = game;

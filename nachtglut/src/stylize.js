@@ -36,7 +36,7 @@ export function stylize(src, look) {
           if (uDissolve > 0.0) {
             float n = vn(vMapUv * 26.0) * 0.65 + vn(vMapUv * 70.0) * 0.35;
             if (n < uDissolve) discard;
-            totalEmissiveRadiance += vec3(1.0, 0.42, 0.1) * smoothstep(0.12, 0.0, n - uDissolve) * 2.5;
+            totalEmissiveRadiance += vec3(1.0, 0.42, 0.1) * (1.0 - smoothstep(0.0, 0.12, n - uDissolve)) * 2.5;
           }`);
     };
     m.customProgramCacheKey = () => 'nachtglut-stylized';

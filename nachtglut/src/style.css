@@ -145,3 +145,17 @@ h1 { font: 600 clamp(66px, 13vw, 128px)/.9 'Grenze Gotisch'; margin: 0 0 8px; co
 @media (max-height: 380px) and (orientation: landscape) { #pad { transform: scale(.88); transform-origin: 100% 100%; } #map { width: 84px; height: 84px; } h1 { font-size: 74px; } #tagline { margin-bottom: 12px; } .btn.big { min-height: 48px; } }
 @media (hover: hover) and (pointer: fine) { #stickbase { display: none; } }
 @media (prefers-reduced-motion: reduce) { #vignette.low, #boonbtn { animation: none; } }
+
+/* Zwischenszenen */
+#hud > * { transition: opacity .3s; }
+#hud.cine > *:not(#subtitle):not(#banner) { opacity: 0 !important; pointer-events: none; }
+#hud.cine button { pointer-events: none; }
+#fall { position: fixed; left: 0; right: 0; bottom: calc(var(--sb) + 9%); z-index: 3; text-align: center; pointer-events: none; text-shadow: 0 2px 14px #000, 0 0 4px #000; animation: fall .7s both; }
+#fall b { display: block; font: 600 clamp(44px, 9vw, 84px)/1 'Grenze Gotisch'; color: var(--ember2); }
+#fall span { display: block; font-size: 21px; }
+#fall i { display: block; margin-top: 4px; font: 600 17px/1.2 Grenze; color: #7fded0; font-variant-numeric: tabular-nums; }
+#fall[hidden] { display: none; }
+@keyframes fall { from { opacity: 0; transform: translateY(60px); } }
+#fade.quick { transition-duration: .16s; }
+#lost { display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; font-size: 20px; background: rgba(3, 8, 10, .94); z-index: 9; }
+#lost[hidden] { display: none; }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { buildWorld, glowMap } from './world.js';
 import { Fx } from './fx.js';
+import { Shaft, SHAFT } from './shaft.js';
 import { props, tex } from './assets.js';
 import { makeRng } from './rng.js';
 import { generate, flood, lineOfSight, collide, worldToCell, cellToWorld, isFloor, isBossDepth, monsterTable } from './dungeon.js';
@@ -47,6 +48,7 @@ export class Game {
     this.scene.add(this.fxLight);
 
     this.fx = new Fx(this.scene);
+    this.shaft = new Shaft(this.scene);
     const a = this.actor = new Actor('hero', 1.75);
     a.u.uTint.value.set(0.22, 0.15, 0.09); // hebt die Heldin immer vom Boden ab
     this.scene.add(a.root);
@@ -134,10 +136,11 @@ export class Game {
     this.flow = new Int16Array(lv.w * lv.h); this.flowT = 0;
     this.hud.mapReset(lv); this.hud.depth(depth); this.hud.boss(null);
     this.camPos.set(h.x, 0, h.y);
+    this.cine = null; this.cineEnd = null; this.shaft.group.visible = false;
     this.running = true; this.paused = false; this.over = false;
     this.input.reset();
     this.audio.playMusic(lv.boss ? null : 'music_mine');
-    this.hud.banner(`Sohle ${depth}`, lv.boss ? 'Etwas läutet in der Tiefe' : ['Die alten Stollen', 'Wo die Wurzeln wachsen', 'Kupfergrund', 'Das Pilzgewölbe', 'Der stille Schacht'][(depth * 7) % 5]);
+    this.place = lv.boss ? 'Etwas läutet in der Tiefe' : ['Die alten Stollen', 'Wo die Wurzeln wachsen', 'Kupfergrund', 'Das Pilzgewölbe', 'Der stille Schacht'][(depth * 7) % 5];
     this.save();
   }
   openExit(open) {
@@ -168,6 +171,7 @@ export class Game {
     this.time += dt;
     if (this.stop > 0) { this.stop -= dt; dt *= 0.08; }
     const acts = this.input.poll();
+    if (this.cine) return this.updateCine(dt);
     for (const a of acts) this.action(a);
     if (this.paused) return;
     this.updateHero(dt);
@@ -715,7 +719,7 @@ export class Game {
     setTimeout(() => {
       if (!h.dead) return;
       this.setPaused(true);
-      this.hud.death({ depth: this.depth, kills: h.kills, lost, go: () => { this.audio.stopVoice(); this.hud.hide(); h.kills = 0; this.refresh(true); this.travel(this.depth); } });
+      this.hud.death({ depth: this.depth, kills: h.kills, lost, go: () => { this.audio.stopVoice(); this.hud.subtitle('', 0); this.hud.hide(); h.kills = 0; this.refresh(true); this.travel(this.depth, 'kindle'); } });
     }, 3000);
   }
   heal(n, quiet) {
@@ -857,7 +861,7 @@ export class Game {
   interact() {
     const t = this.hint, h = this.hero;
     if (!t) return;
-    if (t.exit) return this.travel(this.depth + 1);
+    if (t.exit) return this.travel(this.depth + 1, 'jump');
     t.p.used = true;
     h.hp = this.st.maxHp; h.energy = this.st.maxEnergy; h.potions = this.st.potions;
     this.audio.play('levelup', { rate: 0.9, vol: 0.7 }); this.fx.ring(t.p.x, t.p.y, 5, 0.9, 0xff9a40); this.fx.burst(t.p.x, 1.2, t.p.y, 0xff9a40, 60, 6, 0.3, 1.1);
@@ -873,6 +877,120 @@ export class Game {
       junk: () => { h.bag = h.bag.filter((it) => { if (it.rarity >= 2) return true; h.copper += salvageValue(it); return false; }); this.audio.play('coins'); this.save(); },
       plus: (it) => { const c = upgradeCost(it); if (h.copper < c || it.plus >= MAX_PLUS) return; h.copper -= c; it.plus++; this.refresh(); this.audio.play('hit_rock', { rate: 1.2 }); this.save(); },
     };
+  }
+
+  // ---------- Zwischenszenen: Sprung in den Schacht, Fall, Landung, Wiederentfachen ----------
+  // Läuft in Spielzeit und meldet sich, wenn die Szene vorbei ist. `at(k)` erlaubt Blenden kurz vor Schluss.
+  play(name, dur, early = 0) {
+    const h = this.hero, A = this.actor;
+    this.input.reset();
+    this.cineEnd?.();
+    const c = this.cine = { name, dur, t: 0, early, x: h.x, y: h.y };
+    this.shaft.group.visible = name === 'shaft';
+    this.heroGlow.visible = name !== 'shaft';
+    this.sun.intensity = name === 'shaft' ? 0.3 : 1.15;
+    this.scene.fog.near = name === 'shaft' ? 7 : 20; this.scene.fog.far = name === 'shaft' ? 27 : 34;
+    this.axe.visible = name !== 'kindle';
+    if (name === 'jump') {
+      this.hud.use(null);
+      const d = Math.hypot(this.exit.x - h.x, this.exit.y - h.y);
+      if (d > 0.3) h.face = Math.atan2(this.exit.y - h.y, this.exit.x - h.x);
+      A.play('slam', { once: true, duration: 0.75, from: 0.04, to: 0.3, fade: 0.12 });
+      this.audio.play('swing', { rate: 0.6 });
+    } else if (name === 'shaft') {
+      this.fx.clear();
+      A.play('slam', { once: true, duration: dur + 1, from: 0.2, to: 0.38, fade: 0 });
+      this.audio.play('whirl', { rate: 0.42, vol: 1.3 });
+      if (this.level.boss) this.audio.play('bell', { rate: 0.7, vol: 0.6 });
+    } else if (name === 'land') {
+      this.fx.clear();
+      A.play('slam', { once: true, duration: 0.42, from: 0.36, to: 0.585, fade: 0 });
+      this.zoom = 1.45; this.camPos.set(h.x, 0, h.y);
+    } else if (name === 'kindle') {
+      this.fx.clear();
+      A.play('idle', { fade: 0 }); A.root.position.set(h.x, 0, h.y);
+      this.zoom = 0.6; this.camPos.set(h.x, 0, h.y);
+      this.audio.play('levelup', { rate: 0.8 });
+    }
+    return new Promise((r) => { this.cineEnd = r; });
+  }
+  skipFall() { if (this.cine?.name === 'shaft' && this.cine.t > 0.5) this.cine.t = Math.max(this.cine.t, this.cine.dur - this.cine.early - 0.05); }
+  updateCine(dt) {
+    const c = this.cine, h = this.hero, A = this.actor, P = A.root.position;
+    c.t += dt;
+    const k = Math.min(1, c.t / c.dur), ease = k * k * (3 - 2 * k);
+    A.update(dt);
+    if (c.name === 'shaft') {
+      const way = 6 * c.t + 9 * c.t * c.t;
+      this.shaft.set(way, k);
+      P.set(SHAFT.x + Math.sin(c.t * 2.1) * 0.25, SHAFT.y - 1 + Math.sin(c.t * 3.3) * 0.12, SHAFT.z + Math.cos(c.t * 1.7) * 0.2);
+      A.root.rotation.set(-0.25 + Math.sin(c.t * 2) * 0.15, 0.6 + c.t * 1.5, 0.12);
+      this.heroLight.position.set(P.x + 0.5, P.y + 2.4, P.z + 1.2);
+      this.heroLight.intensity = 40 + Math.sin(this.time * 23) * 3;
+      for (const l of this.lights) l.intensity = 0;
+      for (let i = 0; i < 3; i++) {
+        const a = rnd(0, TAU), r = rnd(0.3, 2.2);
+        this.fx.spark(SHAFT.x + Math.cos(a) * r, SHAFT.y - rnd(1, 9), SHAFT.z + Math.sin(a) * r, 0, 17 + rnd(0, 9), 0, rnd(0.08, 0.2), 0.7, i ? 1.5 : 0.2, i ? 0.55 : 0.9, i ? 0.12 : 0.8, 0, 0);
+      }
+      const s = 0.03 + k * 0.05, q = this.time * 41;
+      this.camera.position.set(SHAFT.x + Math.sin(q) * s, SHAFT.y + 5.8 - k * 0.8, SHAFT.z + 2 + Math.sin(q * 1.3) * s);
+      this.camera.up.set(Math.sin(c.t * 0.9) * 0.12, 1, 0);
+      this.camera.lookAt(SHAFT.x, SHAFT.y - 0.5, SHAFT.z - 0.05);
+      this.camera.up.set(0, 1, 0);
+      this.hud.fall(`Sohle ${this.depth}`, this.place, Math.round((this.depth - 1 + ease) * 60));
+    } else {
+      A.root.rotation.set(0, Math.PI / 2 - h.face, 0);
+      let light = 1;
+      if (c.name === 'jump') {
+        const f = THREE.MathUtils.clamp((c.t - 0.22) / 0.5, 0, 1), fall = Math.max(0, c.t - 0.62);
+        h.x = c.x + (this.exit.x - c.x) * f; h.y = c.y + (this.exit.y - c.y) * f;
+        P.set(h.x, Math.sin(f * Math.PI) * 1.5 - fall * fall * 22, h.y);
+        this.exit.beam.k.value = 1 + ease * 2.2;
+        if (f >= 1 && !c.hit) { c.hit = true; this.fx.burst(h.x, 0.4, h.y, 0xff9a40, 50, 6, 0.3, 0.8); this.fx.ring(h.x, h.y, 3.4, 0.5, 0xffa050); this.audio.play('whirl', { rate: 0.55 }); }
+        for (let i = 0; i < 2; i++) this.fx.ember(this.exit.x, 0.2, this.exit.y, 1.1);
+        this.zoom += (0.62 - this.zoom) * (1 - Math.exp(-dt * 4));
+        this.v.set(this.exit.x, 0, this.exit.y);
+        light = 1 - fall * 1.6;
+      } else if (c.name === 'land') {
+        const f = Math.min(1, c.t / 0.42);
+        P.set(h.x, 11 * (1 - f * f), h.y);
+        if (f >= 1 && !c.hit) {
+          c.hit = true; P.y = 0;
+          A.play('slam', { once: true, duration: 0.5, from: 0.585, to: 0.7, fade: 0.03 });
+          this.fx.ring(h.x, h.y, 4.2, 0.55, 0xff8a30); this.fx.burst(h.x, 0.2, h.y, 0x9a8a78, 34, 7, 0.4, 0.7); this.fx.burst(h.x, 0.3, h.y, 0xff8a30, 26, 6, 0.28, 0.7);
+          this.audio.play('slam', { rate: 0.9 }); this.shake = 0.75; this.flashLight(h.x, h.y, 60); this.buzz(40);
+        }
+        if (c.t > 0.9) A.play('idle', { fade: 0.3 });
+        this.zoom += (1 - this.zoom) * (1 - Math.exp(-dt * 3.2));
+        this.v.set(h.x, 0, h.y);
+      } else {
+        A.u.uDissolve.value = Math.max(0, 0.95 - k * 1.25);
+        this.axe.visible = k > 0.55;
+        light = ease;
+        for (let i = 0; i < 3; i++) { const a = rnd(0, TAU), r = rnd(1.2, 2.4); this.fx.spark(h.x + Math.cos(a) * r, rnd(0.1, 1.8), h.y + Math.sin(a) * r, -Math.cos(a) * r * 1.7, 0.4, -Math.sin(a) * r * 1.7, 0.24, 0.55, 1.6, 0.6, 0.14, 0, 0); }
+        if (k >= 0.7 && !c.hit) { c.hit = true; this.fx.ring(h.x, h.y, 3.6, 0.6, 0xff8a30); this.flashLight(h.x, h.y, 50); }
+        this.zoom += (1 - this.zoom) * (1 - Math.exp(-dt * 1.8));
+        this.v.set(h.x, 0, h.y);
+      }
+      this.updateLights(dt);
+      this.heroLight.position.y += Math.min(0, P.y) * 0.5;
+      this.heroLight.intensity *= Math.max(0.05, light); this.heroGlow.material.opacity = Math.max(0, light) * (P.y > 0 ? 1 / (1 + P.y * 0.4) : 1);
+      this.camPos.lerp(this.v, 1 - Math.exp(-dt * 7));
+      this.shake = Math.max(0, this.shake - dt * 2.4);
+      this.placeCamera();
+    }
+    this.fx.update(dt);
+    if (c.t >= c.dur - c.early && this.cineEnd) { const r = this.cineEnd; this.cineEnd = null; r(); }
+    if (c.t >= c.dur && c.name !== 'shaft' && c.name !== 'jump') this.endCine();
+  }
+  endCine() {
+    const h = this.hero;
+    this.cine = null;
+    this.actor.u.uDissolve.value = 0; this.axe.visible = true; this.heroGlow.material.opacity = 1;
+    this.actor.root.position.set(h.x, 0, h.y);
+    h.state = 'idle'; h.inv = 1;
+    this.actor.play('idle', { fade: 0.2 });
+    this.hud.cine(false);
   }
 
   // ---------- Bild ----------
@@ -916,6 +1034,9 @@ export class Game {
     this.zoom += ((b ? 1.38 : 1) - this.zoom) * (1 - Math.exp(-dt * 2));
     this.camPos.lerp(this.v, 1 - Math.exp(-dt * (b ? 3.5 : 6)));
     this.shake = Math.max(0, this.shake - dt * 2.4);
+    this.placeCamera();
+  }
+  placeCamera() {
     const s = this.shake * this.shake * 0.55, t = this.time * 38;
     const D = this.camDist * this.zoom, el = 0.98;
     this.camera.position.set(this.camPos.x + Math.sin(t) * s, Math.sin(el) * D + Math.sin(t * 1.3) * s, this.camPos.z + Math.cos(el) * D);
