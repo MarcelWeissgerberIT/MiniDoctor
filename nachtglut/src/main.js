@@ -83,20 +83,21 @@ async function fadeTo(fn) { $('fade').classList.add('on'); await wait(470); awai
 const quick = async (on) => { $('fade').classList.add('quick'); $('fade').classList.toggle('on', on); await wait(170); };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let travelling = false;
-// how: 'jump' = Sprung in den Schacht, 'fall' = Spielbeginn, 'kindle' = nach dem Tod
+// how: 'jump' = Sprung in den Schacht, 'rise' = vom Boss zurück nach oben, 'fall' = Spielbeginn, 'kindle' = nach dem Tod
 async function travel(depth, how = 'jump') {
   if (travelling) return;
   travelling = true;
   try {
     if (calm) { game.setPaused(true); await fadeTo(() => game.enter(depth)); hud.banner(`Sohle ${depth}`, game.place); return; }
     if (how === 'jump') { hud.cine(true); await game.play('jump', 1.25, 0.2); }
+    if (how === 'rise') { hud.cine(true); await game.play('rise', 1.2, 0.2); }
     await quick(true);
     game.enter(depth); // baut die neue Sohle, solange das Bild schwarz ist
     hud.cine(true);
     if (how === 'kindle') {
       const done = game.play('kindle', 1.5); await quick(false); await done;
     } else {
-      const fall = game.play('shaft', 2.9, 0.2); await quick(false); await fall;
+      const fall = game.play('shaft', 2.9, 0.2, how === 'rise'); await quick(false); await fall;
       await quick(true); $('fall').hidden = true;
       const done = game.play('land', 1.3); await quick(false); await done;
     }

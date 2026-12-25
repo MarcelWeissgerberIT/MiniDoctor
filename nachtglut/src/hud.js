@@ -104,6 +104,7 @@ export class Hud {
     const dot = (x, y, r, col) => { const [a, b] = T(x, y); c.fillStyle = col; c.beginPath(); c.arc(a, b, r, 0, 7); c.fill(); };
     const seen = (x, y) => this.seen[Math.floor(y / TILE) * this.level.w + Math.floor(x / TILE)];
     for (const p of this.level.props) if (!p.gone && !p.used && seen(p.x, p.y) && (p.type === 'chest' || p.type === 'brazier')) dot(p.x, p.y, 4, p.type === 'chest' ? '#ffd27a' : '#ff8a3c');
+    if (this.level.boss) dot((this.level.start.x + 0.5) * TILE, (this.level.start.y + 0.5) * TILE, 4, '#7fe8ff');
     if (seen(exit.x, exit.y)) dot(exit.x, exit.y, 5, exit.open ? '#ffffff' : '#7a7a7a');
     for (const e of enemies) if (e.awake && !e.dead) dot(e.x, e.y, e.elite || e.type === 'boss' ? 4 : 2.6, '#ff5a3a');
     c.restore();
@@ -173,6 +174,6 @@ export class Hud {
       <button class="btn quiet" data-k="quit">Zum Titelbild</button></div></div>`, (p) => p.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => o.on(b.dataset.k); }));
   }
   death(o) {
-    this.show(`<div class="center"><h2>Die Glut erlischt</h2><div>Sohle ${o.depth}, ${o.kills} Gegner erschlagen</div><div class="copper">${o.lost ? `${fmt(o.lost)} Kupfer bleiben in der Tiefe zurück.` : 'Deine Ausrüstung bleibt dir.'}</div><button class="btn big" style="margin-top:12px">Neu entfachen</button></div>`, (p) => { p.querySelector('.btn').onclick = o.go; });
+    this.show(`<div class="center"><h2>Die Glut erlischt</h2><div>Sohle ${o.depth}, ${o.kills} Gegner erschlagen</div><div class="copper">${o.lost ? `${fmt(o.lost)} Kupfer bleiben in der Tiefe zurück.` : 'Deine Ausrüstung bleibt dir.'}</div><button class="btn big" style="margin-top:12px">Neu entfachen</button>${o.up ? `<button class="btn" data-do="up" style="margin-top:10px">Erst stärker werden: zurück zu Sohle ${o.depth - 1}</button>` : ''}</div>`, (p) => { p.querySelector('.btn').onclick = o.go; if (o.up) p.querySelector('[data-do=up]').onclick = o.up; });
   }
 }

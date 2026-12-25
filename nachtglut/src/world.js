@@ -150,6 +150,15 @@ export function buildWorld(level) {
   beam.position.y = 2.5;
   exit.add(pit, rim, beam);
   group.add(exit);
+  // Vor dem Boss führt ein kalter Lichtschacht zurück nach oben
+  if (level.boss) {
+    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.95, 7, 20, 1, true), beam.material.clone());
+    up.material.uniforms.c.value.set(0x58c8e8); up.material.uniforms.k.value = 1.1;
+    up.position.set(cellToWorld(level.start.x), 3.5, cellToWorld(level.start.y));
+    const disc = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), new THREE.MeshBasicMaterial({ map: glowMap(), color: 0x2a7c96, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(up.position.x, 0.065, up.position.z);
+    group.add(up, disc);
+  }
   const exitEmitter = { x: ex, y: ey, h: 1.6, color: 0xff9a4a, power: 0, dist: 9 };
   emitters.push(exitEmitter);
 

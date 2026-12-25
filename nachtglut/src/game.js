@@ -359,7 +359,12 @@ export class Game {
       if (p.type === 'chest' && d < 2.1) this.openChest(p);
       if (p.type === 'brazier' && d < 2.4) hint = { text: 'An der Glut rasten', p };
     }
-    if (this.exit.open && Math.hypot(this.exit.x - h.x, this.exit.y - h.y) < 2) hint = { text: `Hinab zu Sohle ${this.depth + 1}`, exit: true };
+    if (this.exit.open && Math.hypot(this.exit.x - h.x, this.exit.y - h.y) < 2) hint = { text: isBossDepth(this.depth + 1) && h.level < 4 ? 'Hinab zum Boss (ratsam ab Stufe 4)' : `Hinab zu Sohle ${this.depth + 1}`, exit: true };
+    if (this.level.boss && !h.dead) {
+      const ux = cellToWorld(this.level.start.x), uy = cellToWorld(this.level.start.y), d = Math.hypot(ux - h.x, uy - h.y);
+      if (d < 4 && Math.random() < dt * 12) this.fx.spark(ux + rnd(-0.7, 0.7), 0.2, uy + rnd(-0.7, 0.7), 0, rnd(2, 4), 0, 0.2, 1.1, 0.25, 0.8, 1.1, 0, 0);
+      if (d < 1.7) hint = { text: `Zurück hinauf zu Sohle ${this.depth - 1}`, up: true };
+    }
     this.hint = hint;
     // Gaben erst anbieten, wenn gerade niemand angreift
     if (h.pendingBoons > 0) {
@@ -719,7 +724,9 @@ export class Game {
     setTimeout(() => {
       if (!h.dead) return;
       this.setPaused(true);
-      this.hud.death({ depth: this.depth, kills: h.kills, lost, go: () => { this.audio.stopVoice(); this.hud.subtitle('', 0); this.hud.hide(); h.kills = 0; this.refresh(true); this.travel(this.depth, 'kindle'); } });
+      const again = (depth) => () => { this.audio.stopVoice(); this.hud.subtitle('', 0); this.hud.hide(); h.kills = 0; this.refresh(true); this.travel(depth, 'kindle'); };
+      // Auf der Boss-Sohle gibt es kaum Erfahrung: Rückweg anbieten, damit niemand festsitzt
+      this.hud.death({ depth: this.depth, kills: h.kills, lost, go: again(this.depth), up: this.level.boss ? again(this.depth - 1) : null });
     }, 3000);
   }
   heal(n, quiet) {
@@ -861,6 +868,7 @@ export class Game {
   interact() {
     const t = this.hint, h = this.hero;
     if (!t) return;
+    if (t.up) return this.travel(this.depth - 1, 'rise');
     if (t.exit) return this.travel(this.depth + 1, 'jump');
     t.p.used = true;
     h.hp = this.st.maxHp; h.energy = this.st.maxEnergy; h.potions = this.st.potions;
@@ -881,11 +889,11 @@ export class Game {
 
   // ---------- Zwischenszenen: Sprung in den Schacht, Fall, Landung, Wiederentfachen ----------
   // Läuft in Spielzeit und meldet sich, wenn die Szene vorbei ist. `at(k)` erlaubt Blenden kurz vor Schluss.
-  play(name, dur, early = 0) {
+  play(name, dur, early = 0, up = false) {
     const h = this.hero, A = this.actor;
     this.input.reset();
     this.cineEnd?.();
-    const c = this.cine = { name, dur, t: 0, early, x: h.x, y: h.y };
+    const c = this.cine = { name, dur, t: 0, early, up, x: h.x, y: h.y };
     this.shaft.group.visible = name === 'shaft';
     this.heroGlow.visible = name !== 'shaft';
     this.sun.intensity = name === 'shaft' ? 0.3 : 1.15;
@@ -897,11 +905,15 @@ export class Game {
       if (d > 0.3) h.face = Math.atan2(this.exit.y - h.y, this.exit.x - h.x);
       A.play('slam', { once: true, duration: 0.75, from: 0.04, to: 0.3, fade: 0.12 });
       this.audio.play('swing', { rate: 0.6 });
+    } else if (name === 'rise') {
+      this.hud.use(null);
+      A.play('slam', { once: true, duration: 1.1, from: 0.04, to: 0.3, fade: 0.12 });
+      this.audio.play('whirl', { rate: 0.7 });
     } else if (name === 'shaft') {
       this.fx.clear();
       A.play('slam', { once: true, duration: dur + 1, from: 0.2, to: 0.38, fade: 0 });
       this.audio.play('whirl', { rate: 0.42, vol: 1.3 });
-      if (this.level.boss) this.audio.play('bell', { rate: 0.7, vol: 0.6 });
+      if (this.level.boss && !up) this.audio.play('bell', { rate: 0.7, vol: 0.6 });
     } else if (name === 'land') {
       this.fx.clear();
       A.play('slam', { once: true, duration: 0.42, from: 0.36, to: 0.585, fade: 0 });
@@ -922,7 +934,7 @@ export class Game {
     A.update(dt);
     if (c.name === 'shaft') {
       const way = 6 * c.t + 9 * c.t * c.t;
-      this.shaft.set(way, k);
+      this.shaft.set(c.up ? -way : way, c.up ? 0 : k);
       P.set(SHAFT.x + Math.sin(c.t * 2.1) * 0.25, SHAFT.y - 1 + Math.sin(c.t * 3.3) * 0.12, SHAFT.z + Math.cos(c.t * 1.7) * 0.2);
       A.root.rotation.set(-0.25 + Math.sin(c.t * 2) * 0.15, 0.6 + c.t * 1.5, 0.12);
       this.heroLight.position.set(P.x + 0.5, P.y + 2.4, P.z + 1.2);
@@ -930,14 +942,14 @@ export class Game {
       for (const l of this.lights) l.intensity = 0;
       for (let i = 0; i < 3; i++) {
         const a = rnd(0, TAU), r = rnd(0.3, 2.2);
-        this.fx.spark(SHAFT.x + Math.cos(a) * r, SHAFT.y - rnd(1, 9), SHAFT.z + Math.sin(a) * r, 0, 17 + rnd(0, 9), 0, rnd(0.08, 0.2), 0.7, i ? 1.5 : 0.2, i ? 0.55 : 0.9, i ? 0.12 : 0.8, 0, 0);
+        this.fx.spark(SHAFT.x + Math.cos(a) * r, SHAFT.y + (c.up ? rnd(1, 5) : -rnd(1, 9)), SHAFT.z + Math.sin(a) * r, 0, (17 + rnd(0, 9)) * (c.up ? -1 : 1), 0, rnd(0.08, 0.2), 0.7, i ? 1.5 : 0.2, i ? 0.55 : 0.9, i ? 0.12 : 0.8, 0, 0);
       }
       const s = 0.03 + k * 0.05, q = this.time * 41;
       this.camera.position.set(SHAFT.x + Math.sin(q) * s, SHAFT.y + 5.8 - k * 0.8, SHAFT.z + 2 + Math.sin(q * 1.3) * s);
       this.camera.up.set(Math.sin(c.t * 0.9) * 0.12, 1, 0);
       this.camera.lookAt(SHAFT.x, SHAFT.y - 0.5, SHAFT.z - 0.05);
       this.camera.up.set(0, 1, 0);
-      this.hud.fall(`Sohle ${this.depth}`, this.place, Math.round((this.depth - 1 + ease) * 60));
+      this.hud.fall(`Sohle ${this.depth}`, this.place, Math.round((c.up ? this.depth + 1 - ease : this.depth - 1 + ease) * 60));
     } else {
       A.root.rotation.set(0, Math.PI / 2 - h.face, 0);
       let light = 1;
@@ -951,6 +963,14 @@ export class Game {
         this.zoom += (0.62 - this.zoom) * (1 - Math.exp(-dt * 4));
         this.v.set(this.exit.x, 0, this.exit.y);
         light = 1 - fall * 1.6;
+      } else if (c.name === 'rise') {
+        const ux = cellToWorld(this.level.start.x), uy = cellToWorld(this.level.start.y), f = Math.min(1, c.t / 0.4), lift = Math.max(0, c.t - 0.35);
+        h.x = c.x + (ux - c.x) * f; h.y = c.y + (uy - c.y) * f;
+        P.set(h.x, lift * lift * 11, h.y);
+        h.face += dt * (2 + lift * 9);
+        for (let i = 0; i < 3; i++) this.fx.spark(ux + rnd(-0.8, 0.8), rnd(0, 1), uy + rnd(-0.8, 0.8), 0, rnd(6, 11), 0, 0.24, 0.6, 0.25, 0.9, 1.2, 0, 0);
+        this.zoom += (0.75 - this.zoom) * (1 - Math.exp(-dt * 4));
+        this.v.set(ux, 0, uy);
       } else if (c.name === 'land') {
         const f = Math.min(1, c.t / 0.42);
         P.set(h.x, 11 * (1 - f * f), h.y);
@@ -981,7 +1001,7 @@ export class Game {
     }
     this.fx.update(dt);
     if (c.t >= c.dur - c.early && this.cineEnd) { const r = this.cineEnd; this.cineEnd = null; r(); }
-    if (c.t >= c.dur && c.name !== 'shaft' && c.name !== 'jump') this.endCine();
+    if (c.t >= c.dur && c.name !== 'shaft' && c.name !== 'jump' && c.name !== 'rise') this.endCine();
   }
   endCine() {
     const h = this.hero;
