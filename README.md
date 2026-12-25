@@ -4,6 +4,8 @@ Ein kleines 3D-First-Person-Spiel im Browser: Du sitzt in einem Mini-Raumschiff,
 
 *A small 3D first-person browser game: you pilot a platelet-sized ship with no engine through a patient's bloodstream. German & English.*
 
+> In diesem Repository liegt außerdem ein zweites, eigenständiges Spiel: das Handy-Action-Rollenspiel [**Nachtglut**](nachtglut/README.md).
+
 ## Starten
 
 ```bash
